@@ -52,30 +52,52 @@ def shipped(text):
 
 
 def tail(model, effort, prompt, budget, iso=True, extra=()):
+    cap = ["--max-budget-usd", budget] if budget else []
     return ["--model", model, "--effort", effort, "-p", prompt, *extra,
-            "--output-format", "stream-json", "--verbose", "--max-budget-usd", budget] + (ISO if iso else [])
+            "--output-format", "stream-json", "--verbose"] + cap + (ISO if iso else [])
+
+
+KEY = {"ANTHROPIC_API_KEY": "placeholder-not-a-key"}
 
 
 def cases():
     # name, prompt text (None = missing file), env, call, args, expected argv, effort env, rc, deadline, budget
     plain = "Review the plan below.\n\nStep 1."
     f = "claude-fable-5-2"
-    yield "council-default", plain, {}, "fable_relay", [], tail(f, "high", plain, "2"), "high", 0, 600, "2"
-    yield "council-keyword-kept", "Review it. ultrathink", {}, "fable_relay", [], tail(f, "high", "Review it. ultrathink", "2"), "high", 0, 600, "2"
-    yield "council-ultrathink-opt-in", plain, {"HEADLESS_RELAY_FABLE_ULTRATHINK": "1"}, "fable_relay", [], tail(f, "high", "ultrathink\n" + plain, "2"), "high", 0, 600, "2"
-    yield "deep-helper", plain, {}, "fable_relay_deep", [], tail(f, "max", "ultrathink\n" + plain, "5"), "max", 0, 1200, "5"
-    yield "deep-env", plain, {"HEADLESS_RELAY_FABLE_EFFORT": "max"}, "fable_relay", [], tail(f, "max", "ultrathink\n" + plain, "5"), "max", 0, 1200, "5"
-    yield "deep-already-first", "ultrathink\nReview it.", {}, "fable_relay_deep", [], tail(f, "max", "ultrathink\nReview it.", "5"), "max", 0, 1200, "5"
-    yield "deep-prefix-word", "ultrathinking is not the keyword", {}, "fable_relay_deep", [], tail(f, "max", "ultrathink\nultrathinking is not the keyword", "5"), "max", 0, 1200, "5"
-    yield "passthrough", plain, {}, "fable_relay", ["--tools", "", "--strict-mcp-config"], tail(f, "high", plain, "2", extra=["--tools", "", "--strict-mcp-config"]), "high", 0, 600, "2"
-    yield "json-output", plain, {}, "fable_relay", ["--output-format", "json"], tail(f, "high", plain, "2"), "high", 0, 600, "2"
-    yield "parent-effort-low", plain, {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, "fable_relay", [], tail(f, "high", plain, "2"), "high", 0, 600, "2"
-    yield "overrides", plain, {"HEADLESS_RELAY_FABLE_MODEL": "claude-fable-5-2[1m]", "HEADLESS_RELAY_FABLE_EFFORT": "xhigh"}, "fable_relay", [], tail("claude-fable-5-2[1m]", "xhigh", plain, "2"), "xhigh", 0, 600, "2"
-    yield "bounds-env", plain, {"HEADLESS_RELAY_FABLE_TIMEOUT": "90", "HEADLESS_RELAY_FABLE_BUDGET_USD": "0.75"}, "fable_relay", [], tail(f, "high", plain, "0.75"), "high", 0, 90, "0.75"
-    yield "deep-bounds-env", plain, {"HEADLESS_RELAY_FABLE_DEEP_TIMEOUT": "45", "HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD": "9"}, "fable_relay_deep", [], tail(f, "max", "ultrathink\n" + plain, "9"), "max", 0, 45, "9"
-    yield "caller-budget-wins", plain, {}, "fable_relay", ["--max-budget-usd", "1"], ["--model", f, "--effort", "high", "-p", plain, "--max-budget-usd", "1", "--output-format", "stream-json", "--verbose"] + ISO, "high", 0, 600, "1"
-    yield "no-isolation", plain, {"HEADLESS_RELAY_CLAUDE_ISOLATE": "0"}, "fable_relay", [], tail(f, "high", plain, "2", iso=False), "high", 0, 600, "2"
-    yield "exit-status", plain, {"STUB_MODE": "rc", "STUB_RC": "23"}, "fable_relay", [], tail(f, "high", plain, "2"), "high", 23, 600, "2"
+    o = "claude-opus-5-5"
+    yield "council-default", plain, {}, "fable_relay", [], tail(f, "high", plain, None), "high", 0, 600, None
+    yield "council-keyword-kept", "Review it. ultrathink", {}, "fable_relay", [], tail(f, "high", "Review it. ultrathink", None), "high", 0, 600, None
+    yield "council-ultrathink-opt-in", plain, {"HEADLESS_RELAY_FABLE_ULTRATHINK": "1"}, "fable_relay", [], tail(f, "high", "ultrathink\n" + plain, None), "high", 0, 600, None
+    yield "council-xhigh-opt-in", plain, {"HEADLESS_RELAY_FABLE_EFFORT": "xhigh"}, "fable_relay", [], tail(f, "xhigh", plain, None), "xhigh", 0, 600, None
+    yield "deep-helper", plain, {}, "fable_relay_deep", [], tail(f, "max", "ultrathink\n" + plain, None), "max", 0, 1200, None
+    yield "deep-env", plain, {"HEADLESS_RELAY_FABLE_EFFORT": "max"}, "fable_relay", [], tail(f, "max", "ultrathink\n" + plain, None), "max", 0, 1200, None
+    yield "deep-already-first", "ultrathink\nReview it.", {}, "fable_relay_deep", [], tail(f, "max", "ultrathink\nReview it.", None), "max", 0, 1200, None
+    yield "deep-prefix-word", "ultrathinking is not the keyword", {}, "fable_relay_deep", [], tail(f, "max", "ultrathink\nultrathinking is not the keyword", None), "max", 0, 1200, None
+    # budget: subscription (no metered env) -> no cap; API key -> default cap; explicit value always wins
+    yield "api-key-council-cap", plain, KEY, "fable_relay", [], tail(f, "high", plain, "2"), "high", 0, 600, "2"
+    yield "api-key-deep-cap", plain, KEY, "fable_relay_deep", [], tail(f, "max", "ultrathink\n" + plain, "5"), "max", 0, 1200, "5"
+    yield "auth-token-cap", plain, {"ANTHROPIC_AUTH_TOKEN": "placeholder"}, "fable_relay", [], tail(f, "high", plain, "2"), "high", 0, 600, "2"
+    yield "bedrock-cap", plain, {"CLAUDE_CODE_USE_BEDROCK": "1"}, "fable_relay", [], tail(f, "high", plain, "2"), "high", 0, 600, "2"
+    yield "billing-api-cap", plain, {"HEADLESS_RELAY_CLAUDE_BILLING": "api"}, "fable_relay", [], tail(f, "high", plain, "2"), "high", 0, 600, "2"
+    yield "billing-subscription-wins", plain, {**KEY, "HEADLESS_RELAY_CLAUDE_BILLING": "subscription"}, "fable_relay", [], tail(f, "high", plain, None), "high", 0, 600, None
+    yield "explicit-on-subscription", plain, {"HEADLESS_RELAY_FABLE_BUDGET_USD": "0.75"}, "fable_relay", [], tail(f, "high", plain, "0.75"), "high", 0, 600, "0.75"
+    yield "explicit-with-api-key", plain, {**KEY, "HEADLESS_RELAY_FABLE_BUDGET_USD": "7"}, "fable_relay", [], tail(f, "high", plain, "7"), "high", 0, 600, "7"
+    yield "explicit-none-with-api-key", plain, {**KEY, "HEADLESS_RELAY_FABLE_BUDGET_USD": "none"}, "fable_relay", [], tail(f, "high", plain, None), "high", 0, 600, None
+    yield "deep-explicit", plain, {"HEADLESS_RELAY_FABLE_DEEP_TIMEOUT": "45", "HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD": "9"}, "fable_relay_deep", [], tail(f, "max", "ultrathink\n" + plain, "9"), "max", 0, 45, "9"
+    yield "caller-budget-wins", plain, KEY, "fable_relay", ["--max-budget-usd", "1"], ["--model", f, "--effort", "high", "-p", plain, "--max-budget-usd", "1", "--output-format", "stream-json", "--verbose"] + ISO, "high", 0, 600, "1"
+    # model-aware effort
+    yield "opus-xhigh", plain, {"HEADLESS_RELAY_FABLE_MODEL": o}, "fable_relay", [], tail(o, "xhigh", plain, None), "xhigh", 0, 600, None
+    yield "opus-1m-xhigh", plain, {"HEADLESS_RELAY_FABLE_MODEL": o + "[1m]"}, "fable_relay", [], tail(o + "[1m]", "xhigh", plain, None), "xhigh", 0, 600, None
+    yield "opus-explicit-effort", plain, {"HEADLESS_RELAY_FABLE_MODEL": o, "HEADLESS_RELAY_FABLE_EFFORT": "high"}, "fable_relay", [], tail(o, "high", plain, None), "high", 0, 600, None
+    yield "opus-deep", plain, {"HEADLESS_RELAY_FABLE_MODEL": o}, "fable_relay_deep", [], tail(o, "max", "ultrathink\n" + plain, None), "max", 0, 1200, None
+    yield "passthrough", plain, {}, "fable_relay", ["--tools", "", "--strict-mcp-config"], tail(f, "high", plain, None, extra=["--tools", "", "--strict-mcp-config"]), "high", 0, 600, None
+    yield "json-output", plain, {}, "fable_relay", ["--output-format", "json"], tail(f, "high", plain, None), "high", 0, 600, None
+    yield "parent-effort-low", plain, {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, "fable_relay", [], tail(f, "high", plain, None), "high", 0, 600, None
+    yield "overrides", plain, {"HEADLESS_RELAY_FABLE_MODEL": "claude-fable-5-2[1m]", "HEADLESS_RELAY_FABLE_EFFORT": "xhigh"}, "fable_relay", [], tail("claude-fable-5-2[1m]", "xhigh", plain, None), "xhigh", 0, 600, None
+    yield "timeout-env", plain, {"HEADLESS_RELAY_FABLE_TIMEOUT": "90"}, "fable_relay", [], tail(f, "high", plain, None), "high", 0, 90, None
+    yield "no-isolation", plain, {"HEADLESS_RELAY_CLAUDE_ISOLATE": "0"}, "fable_relay", [], tail(f, "high", plain, None, iso=False), "high", 0, 600, None
+    yield "exit-status", plain, {"STUB_MODE": "rc", "STUB_RC": "23"}, "fable_relay", [], tail(f, "high", plain, None), "high", 23, 600, None
+    yield "bad-billing", plain, {"HEADLESS_RELAY_CLAUDE_BILLING": "maybe"}, "fable_relay", [], None, None, 2, None, None
     yield "missing-file", None, {}, "fable_relay", [], None, None, 2, None, None
     yield "missing-root", plain, {"HEADLESS_RELAY_ROOT": ""}, "fable_relay", [], None, None, 2, None, None
 
@@ -111,7 +133,7 @@ def contract(helper, quick=False):
                 run_receipt.unlink(missing_ok=True)
                 env = {"HOME": str(base), "PATH": str(bin_dir) + ":/usr/bin:/bin", "ARGV_RECEIPT": str(receipt),
                        "HEADLESS_RELAY_ROOT": str(ROOT), "HEADLESS_RELAY_HEARTBEAT": "0",
-                       "HEADLESS_RELAY_RECEIPT": str(run_receipt), **extra_env}
+                       "HEADLESS_RELAY_RECEIPT": str(run_receipt), **extra_env}  # no inherited credentials
                 run = run_helper(helper, shell, strict, env, call, [str(pf)] + args, base)
                 got = json.loads(receipt.read_text()) if receipt.exists() else None
                 count += 1
@@ -136,7 +158,7 @@ def contract(helper, quick=False):
                             failures.append(f"{tag}: json output lost the result object: {run.stdout!r}")
                     elif run.stdout != "stub answer\n":
                         failures.append(f"{tag}: stdout {run.stdout!r}")
-                    elif "served=claude-fable-5-2(9)" not in run.stderr or "cost_usd=0.2" not in run.stderr:
+                    elif "served=claude-fable-5-2(9)" not in run.stderr or "est_cost_usd=0.2 (list-price estimate" not in run.stderr:
                         failures.append(f"{tag}: accounting line missing: {run.stderr!r}")
                     elif name == "council-keyword-kept" and "contains 'ultrathink'" not in run.stderr:
                         failures.append(f"{tag}: no warning for a council prompt that contains ultrathink")
@@ -177,9 +199,9 @@ def runtime_checks(helper):
             time.sleep(0.3)
             assert not alive(pid), f"grandchild {pid} survived the deadline"
             rec = json.loads((base / "run.json").read_text())
-            assert rec["stop"] == "deadline" and rec["status"] == 124 and rec["cost_usd"] is None, rec
+            assert rec["stop"] == "deadline" and rec["status"] == 124 and rec["est_cost_usd"] is None, rec
             print(f"OK: deadline {Path(shell).name}: exit 124 in {took:.1f}s, grandchild killed, heartbeat shown")
-            run = run_helper(helper, shell, True, {**env, "STUB_MODE": "cap", "HEADLESS_RELAY_HEARTBEAT": "0"},
+            run = run_helper(helper, shell, True, {**env, **KEY, "STUB_MODE": "cap", "HEADLESS_RELAY_HEARTBEAT": "0"},
                              "fable_relay", [str(pf)], base)
             assert run.returncode == 4, (run.returncode, run.stderr)
             assert run.stdout == "stub answer\n", run.stdout
@@ -205,7 +227,12 @@ def main():
     print(f"OK: {count} fable_relay cases (sh/bash, plain and set -eu)")
     runtime_checks(helper)
     mutations = {
-        "council default max": ("e=${HEADLESS_RELAY_FABLE_EFFORT:-high}", "e=${HEADLESS_RELAY_FABLE_EFFORT:-max}"),
+        "council default max": ("*) e=${HEADLESS_RELAY_FABLE_EFFORT:-high} ;;", "*) e=${HEADLESS_RELAY_FABLE_EFFORT:-max} ;;"),
+        "opus not xhigh": ("*opus*) e=${HEADLESS_RELAY_FABLE_EFFORT:-xhigh} ;;", "*opus*) e=${HEADLESS_RELAY_FABLE_EFFORT:-high} ;;"),
+        "opus effort not overridable": ("*opus*) e=${HEADLESS_RELAY_FABLE_EFFORT:-xhigh} ;;", "*opus*) e=xhigh ;;"),
+        "cap on subscription": ("    bo=--default-budget bv=2\n", "    bo=--budget bv=2\n"),
+        "no default cap with api key": ("    bo=--default-budget bv=2\n", "    bo=--budget bv=none\n"),
+        "explicit budget ignored": ('then bo=--budget bv=$HEADLESS_RELAY_FABLE_BUDGET_USD; fi', 'then :; fi'),
         "no ultrathink in deep mode": ('      *) p="ultrathink\n$p" ;;', "      *) ;;"),
         "ultrathink always": ('if [ "$e" = max ] || [ "${HEADLESS_RELAY_FABLE_ULTRATHINK:-0}" = 1 ]; then', "if true; then"),
         "no effort env": ("  export CLAUDE_CODE_EFFORT_LEVEL\n", "  unset CLAUDE_CODE_EFFORT_LEVEL\n"),
@@ -213,7 +240,6 @@ def main():
         "wrong default model": ("claude-fable-5-2}", "claude-fable-5-1}"),
         "args dropped": ('-p "$p" "$@"', '-p "$p"'),
         "no deadline": ('--deadline "$t"', "--deadline 999999"),
-        "no budget": ('--budget "$b"', "--budget none"),
         "no isolation": ("  iso=--isolate\n", "  iso=\n"),
     }
     for name, (old, new) in mutations.items():

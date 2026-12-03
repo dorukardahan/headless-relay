@@ -21,6 +21,14 @@ import os, subprocess, sys, time
 name = os.path.basename(sys.argv[0]).upper()
 with open(os.environ["CALL_LOG"], "a") as log:
     log.write(name.lower() + " " + " ".join(sys.argv[1:]) + "\\n")
+cwd, up, git = os.getcwd(), os.getcwd(), False
+while True:
+    git = git or os.path.exists(os.path.join(up, ".git"))
+    if os.path.dirname(up) == up:
+        break
+    up = os.path.dirname(up)
+with open(os.environ["CALL_LOG"] + ".cwd", "a") as log:
+    log.write("%s %s %d %d\\n" % (name.lower(), cwd, len(os.listdir(cwd)), git))
 mode = os.environ.get(name + "_MODE", "answer")
 data = sys.stdin.read()
 if mode == "answer":
@@ -74,6 +82,7 @@ class Harness:
     def run(self, shell, call, env=None, timeout=30):
         log = self.base / "calls.log"
         log.unlink(missing_ok=True)
+        Path(str(log) + ".cwd").unlink(missing_ok=True)
         full = {"HOME": str(self.base), "PATH": str(self.bin) + ":/usr/bin:/bin", "CALL_LOG": str(log),
                 "GRANDCHILD": str(self.base / "grandchild"), "HEADLESS_RELAY_ROOT": str(ROOT),
                 "HEADLESS_RELAY_HEARTBEAT": "0", **(env or {})}
@@ -81,6 +90,8 @@ class Harness:
         run = subprocess.run([shell, "-c", "set -eu\n" + self.helper + "\n" + call], env=full, cwd=self.base,
                              capture_output=True, text=True, timeout=timeout)
         calls = log.read_text().splitlines() if log.exists() else []
+        cwd_log = Path(str(log) + ".cwd")
+        self.cwds = [l.split(" ") for l in cwd_log.read_text().splitlines()] if cwd_log.exists() else []
         return run, calls, time.monotonic() - start
 
 
@@ -101,7 +112,7 @@ def contract(helper, quick=False):
             ("bad-deadline", "lane_run soon codex exec", {}, 2, lambda o: o == "", lambda c: c == []),
             ("glm-opencode", g, {}, 0, lambda o: o.startswith("opencode answer: review this"), lambda c: len(c) == 1 and c[0].startswith("opencode run")),
             ("glm-empty-fallback", g, {"OPENCODE_MODE": "empty"}, 0, lambda o: o == "zcode answer: review this\n",
-             lambda c: len(c) == 2 and c[0].startswith("opencode run") and c[1].startswith("zcode --prompt")),
+             lambda c: len(c) == 2 and c[0].startswith("opencode run") and c[1] == "zcode --mode plan --prompt review this"),
             ("glm-error-fallback", g, {"OPENCODE_MODE": "rc1"}, 0, lambda o: o.startswith("zcode answer"), lambda c: len(c) == 2),
             ("glm-deadline-fallback", g, {"OPENCODE_MODE": "hang", "HEADLESS_RELAY_GLM_TIMEOUT": "2"}, 0,
              lambda o: o.startswith("zcode answer"), lambda c: len(c) == 2),
@@ -119,10 +130,16 @@ def contract(helper, quick=False):
                     failures.append(f"{tag}: no empty-answer diagnostic: {run.stderr!r}")
                 elif name.startswith("glm-") and "fallback" in name and "falling back once to zcode" not in run.stderr:
                     failures.append(f"{tag}: fallback not announced: {run.stderr!r}")
+                elif name.startswith("glm-") and "fallback" in name and "GLM-5.3" not in run.stderr:
+                    failures.append(f"{tag}: fallback does not name the model ZCode serves: {run.stderr!r}")
+                elif name.startswith("glm-") and "fallback" in name:
+                    z = [w for w in h.cwds if w[0] == "zcode"]
+                    if len(z) != 1 or z[0][1] == str(base) or z[0][2] != "0" or z[0][3] != "0" or os.path.exists(z[0][1]):
+                        failures.append(f"{tag}: zcode must run in a fresh empty non-git temp dir that is removed afterwards; got {z!r}")
         # Without opencode, glm_answer goes straight to zcode.
         h2 = Harness(helper, base / "zonly", names=("zcode",)) if (base / "zonly").mkdir() is None else None
         run, calls, _ = h2.run("/bin/bash", 'glm_answer "$PWD/brief.md"')
-        if run.returncode != 0 or calls != ["zcode --prompt review this"] or "opencode not found" not in run.stderr:
+        if run.returncode != 0 or calls != ["zcode --mode plan --prompt review this"] or "opencode not found" not in run.stderr:
             failures.append(f"zcode-only: rc={run.returncode} calls={calls!r} stderr={run.stderr!r}")
     return failures
 
@@ -155,9 +172,12 @@ def main():
     print("OK: lane_run/glm_answer cases (answer, stdin, empty, status, fallback once; sh and bash)")
     deadline_checks(helper)
     mutations = {
-        "no fallback": ("  lane_run \"$t\" zcode --prompt \"$(cat \"$f\")\"\n", "  exit \"$rc\"\n"),
+        "no fallback": ('(cd "$d" && lane_run "$t" zcode --mode plan --prompt "$p") || rc=$?', 'rc=3'),
         "fallback never tried after empty": ('    rc=$?\n', '    rc=$?\n    exit "$rc"\n'),
         "stdin dropped": ('--deadline "$t" --stdin "$s" -- "$@"', '--deadline "$t" -- "$@"'),
+        "zcode in yolo mode": ('zcode --mode plan --prompt "$p"', 'zcode --prompt "$p"'),
+        "zcode in the caller's directory": ('(cd "$d" && lane_run "$t" zcode', '(lane_run "$t" zcode'),
+        "temp dir kept": ('  rm -rf "$d"\n', ''),
     }
     for name, (old, new) in mutations.items():
         if helper.count(old) != 1:

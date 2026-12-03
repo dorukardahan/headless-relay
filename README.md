@@ -43,7 +43,7 @@ that current Grok versions automatically upload your entire repository.
   `env -i` + empty HOME + clean temp GROK_HOME, only the four media tools allowed, media published
   atomically); Grok is
   the only lane that also does video. The skill documents each CLI's quirks
-- **Video understanding**: which lane can actually *watch* a local clip (Gemini 4 Hydrogen via agy:
+- **Video understanding**: which lane can actually *watch* a local clip (Gemini 4 Neon via agy:
   frames plus a speech transcript; GLM-5.3-Flash: frames only, via the Coding Plan API; Grok: no),
   with recipes
 - **Scripting**: JSON output parsing and session resume for multi-turn work
@@ -85,10 +85,10 @@ lives in `references/reprompter-relay.md`.
 | `scripts/regression-agy-readonly.sh` | Offline bash regression for the Gemini lane: runs the shipped `agy_answer` with an `agy` argv stub (the `AGY_RO` rules come first; `--settings`, `--mode`, `--output-format` and `--` are refused) and checks that `watch_clip`, Party Mode and the agy batch pass `AGY_RO`; no model calls |
 | `scripts/kimi_relay.py` | Kimi-only external watchdog, physical non-git cwd and empty skills; native CLI retains auth ownership |
 | `scripts/test-kimi-runtime.py` | Synthetic sh/bash lifecycle, path and argv regressions; no real Kimi/network |
-| `scripts/regression-claude-target.sh` / `scripts/test-claude-target.py` | Offline stdlib Python regression: executes the shipped Claude helper with a stream-json stub under sh/bash, synthetic settings/profiles, and missing/poisoned jq. Tests native delegation, opaque overrides (including printable `[1m]`), the default deadline and budget-cap arguments, the accounting line, a deadline that returns 124, resume/error propagation, and negative mutations; no real Claude or network. |
-| `scripts/regression-fable-target.sh` / `scripts/test-fable-target.py` | Offline stdlib Python regression for the shipped `fable_relay` / `fable_relay_deep` helpers under sh/bash with a stream-json `claude` stub: council mode (`high`, no `ultrathink`, 600 s, $2) and deep mode (`max` + `ultrathink`, 1200 s, $5), env overrides, isolation flags, `CLAUDE_CODE_EFFORT_LEVEL` forced for the child, a deadline that kills a grandchild and returns 124, a budget-cap stop that returns 4, and negative mutations; no real Claude or network. |
+| `scripts/regression-claude-target.sh` / `scripts/test-claude-target.py` | Offline stdlib Python regression: executes the shipped Claude helper with a stream-json stub under sh/bash, synthetic settings/profiles, and missing/poisoned jq. Tests native delegation (no effort sent), opaque overrides (including printable `[1m]`), the Opus `xhigh` default and its override, billing-aware caps, the deadline argument, the accounting line, a deadline that returns 124, resume/error propagation, and negative mutations; no real Claude or network. |
+| `scripts/regression-fable-target.sh` / `scripts/test-fable-target.py` | Offline stdlib Python regression for the shipped `fable_relay` / `fable_relay_deep` helpers under sh/bash with a stream-json `claude` stub: council mode (`high`, no `ultrathink`, 600 s; `xhigh` for an Opus model) and deep mode (`max` + `ultrathink`, 1200 s), billing-aware caps (none on a subscription login, $2 / $5 with an API key, an explicit budget always wins), env overrides, isolation flags, `CLAUDE_CODE_EFFORT_LEVEL` forced for the child, a deadline that kills a grandchild and returns 124, a budget-cap stop that returns 4, and negative mutations; no real Claude or network. |
 | `scripts/relay_run.py` | Bounded lane runner behind `claude_relay`, `fable_relay` and `lane_run`: own process group, deadline kill (124), empty output is a failure (3), stream-json heartbeat and an accounting line for Claude runs |
-| `scripts/regression-lane-run.sh` / `scripts/test-lane-run.py` | Offline regression for `lane_run` and `glm_answer` with stub CLIs: deadline kill, empty-output rule, status passthrough, `--stdin`, and the single OpenCode-to-ZCode GLM fallback |
+| `scripts/regression-lane-run.sh` / `scripts/test-lane-run.py` | Offline regression for `lane_run` and `glm_answer` with stub CLIs: deadline kill, empty-output rule, status passthrough, `--stdin`, and the single OpenCode-to-ZCode GLM fallback, which must pass `--mode plan` (never yolo) and run from an empty non-git temp directory |
 | `LICENSE.txt` | MIT license |
 
 ## Install
@@ -206,7 +206,20 @@ Carbon (Ultra/Enterprise). The Claude lane notes the Sonnet 5.5, Haiku 5.5 and F
 gates and the safety-classifier fallback that can swap the served model. Kimi K3.1 Pro is
 documented, but the relay default stays `kimi-code/k3` until a K3.1 CLI alias is verified.
 
-2026-11-25 model refresh (v3.5.0): the GLM lane pins `zai-coding-plan/glm-5.4` (Z.ai's first
+v3.5.0 makes the council lanes finish near each other without losing findings. `fable_relay`
+runs Fable 5.2 at `high` without `ultrathink` (a benchmark, two real review prompts and the
+Artificial Analysis index all show `high` keeping the findings at a fraction of `xhigh`/`max`
+time) with a 600 s deadline; `fable_relay_deep` keeps `max` + `ultrathink` for narrow follow-ups.
+Claude and Fable calls run under `scripts/relay_run.py`: a deadline that kills the process group
+(124), a dollar cap only when the child bills metered credentials (none on a subscription login),
+a stream-json heartbeat, a list-price cost estimate per run, and isolation from CLAUDE.md,
+settings (including a user-level `language`), hooks and memory without `--bare`. Opus defaults to
+`xhigh`, every codex answer recipe passes `high` reasoning explicitly (GPT-6.2 otherwise runs at
+`low`), and every agy recipe uses Gemini 4 Neon (High). `lane_run` and `glm_answer` bring the
+deadline and the empty-output rule to the other lanes, with one OpenCode-to-ZCode GLM fallback
+that runs ZCode in `plan` mode, never yolo.
+
+2026-11-25 model refresh (v3.4.0): the GLM lane pins `zai-coding-plan/glm-5.4` (Z.ai's first
 Loop Transformer, launched 2026-11-23, Coding Plan only for now), and the Gemini lane moves to
 `Gemini 4 Hydrogen (High)` because Gemini 4 Argon and Gemini 3.8 Flash leave Antigravity on
 2026-11-30. Hydrogen passed the video and image checks on agy 1.5.17. Since agy 1.5.16, every

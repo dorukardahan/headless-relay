@@ -32,11 +32,14 @@ post-output delivery step still targets non-Claude models only.
 
 1. Run RePrompter (Improve intent) on the task and save the finished prompt to a file.
 2. Pin the answer language and format in the prompt itself, for example "Answer in English" next
-   to the output format. The helpers keep CLAUDE.md files, the `language` setting, hooks and
-   auto-memory out of the child for project and local settings, but the user-level files were not
-   part of that test, and a relay child that inherits a global language setting answers in that
-   language even when the prompt is in another one.
-3. Council mode (the default, `high` effort): leave the word `ultrathink` out of the prompt. The
+   to the output format, and say that the model cannot run code or tools and must answer in text.
+   The helpers keep CLAUDE.md files, the `language` setting (user, project and local), hooks and
+   auto-memory out of the child, but with `HEADLESS_RELAY_CLAUDE_ISOLATE=0` a user-level
+   `language` key makes the child answer in that language even when the prompt is in another one
+   (macOS, Claude Code 2.1.335).
+3. Council mode (the default, `high` effort; `HEADLESS_RELAY_FABLE_EFFORT=xhigh` for a long
+   prompt where the extra depth is worth about 2.5x the time): leave the word `ultrathink` out of
+   the prompt. The
    keyword deepens the turn wherever it appears; in the benchmark it cost 2.2x the time and spend
    without finding more. `fable_relay` warns when the prompt contains it.
 4. Deep mode (`fable_relay_deep`, `max` effort): only for a narrow follow-up after the fast

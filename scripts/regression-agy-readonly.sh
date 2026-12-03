@@ -58,9 +58,22 @@ for f in "$SKILL" "$ROOT/references/cli-reference.md"; do
   grep -q -- '--settings "\$AGY_RO"' "$T/watch" || fail "watch_clip lacks AGY_RO in ${f#"$ROOT"/}"
   ! grep -v '^[[:space:]]*#' "$T/watch" | grep -q -- '--mode plan' || fail "watch_clip still uses --mode plan in ${f#"$ROOT"/}"
 done
-grep -q 'agy_run 600 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Hydrogen (High)" --settings "$AGY_RO"' "$SKILL" \
-  || fail "consensus Gemini example lacks AGY_RO or the Hydrogen pin"
-grep -q 'agy_run 900 -p "$(cat prompt.md)" --model gemini-4-hydrogen-high --add-dir "$1" --settings "$AGY_RO"' "$SKILL" \
-  || fail "parallel agy batch lacks AGY_RO"
+grep -q 'agy_run 600 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Neon (High)" --settings "$AGY_RO"' "$SKILL" \
+  || fail "consensus Gemini example lacks AGY_RO or the Neon pin"
+grep -q 'agy_run 900 -p "$(cat prompt.md)" --model gemini-4-neon-high --add-dir "$1" --settings "$AGY_RO"' "$SKILL" \
+  || fail "parallel agy batch lacks AGY_RO or the Neon pin"
+
+# Neon is the default in every agy recipe; Hydrogen appears only in fallback notes and comments.
+for f in "$SKILL" "$ROOT/references/cli-reference.md"; do
+  awk '/^watch_clip\(\) \(/,/^\)$/' "$f" | grep -q -- '--model "Gemini 4 Neon (High)"' \
+    || fail "watch_clip does not default to Gemini 4 Neon (High) in ${f#"$ROOT"/}"
+  awk '/^agy_image\(\) \(/,/^\)$/' "$f" | grep -q -- '--model "Gemini 4 Neon (High)"' \
+    || fail "agy_image does not default to Gemini 4 Neon (High) in ${f#"$ROOT"/}"
+  # any agy call or --model continuation line, comments stripped, must not name Hydrogen
+  awk '/agy_(run|answer)|^[ \t]+--model /{l=$0; sub(/[ \t]*#.*/, "", l); if (l ~ /[Hh]ydrogen/) {print FILENAME ":" FNR ": " $0; bad=1}} END{exit bad}' "$f" \
+    || fail "an agy recipe still defaults to Hydrogen in ${f#"$ROOT"/}"
+done
+grep -q 'agy_answer 300 -p "your question here" --model "Gemini 4 Neon (High)"' "$SKILL" \
+  || fail "the agy answer example does not use Gemini 4 Neon (High)"
 
 printf 'agy read-only regression: PASS\n'

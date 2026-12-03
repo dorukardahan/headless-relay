@@ -160,6 +160,36 @@ for f in README.md SKILL.md references/cli-reference.md; do
   ' "$ROOT/$f" || fail=1
 done
 
+# GPT answer recipes set the reasoning effort explicitly: without it, a user with no
+# model_reasoning_effort in config.toml gets the model default (low for GPT-6.2 on codex-cli 0.167.2).
+GPT_EFFORT='model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"'
+for want in \
+  "SKILL.md|codex exec -c $GPT_EFFORT \"your question here\"" \
+  "SKILL.md|codex exec -c $GPT_EFFORT < /tmp/handoff.md" \
+  "SKILL.md|lane_run 600 --stdin /tmp/handoff.md codex exec -c $GPT_EFFORT >" \
+  "references/party-mode.md|lane_run 600 --stdin brief codex exec -c $GPT_EFFORT" \
+  "references/role-routing.md|-c $GPT_EFFORT </dev/null"; do
+  f=${want%%|*}; s=${want#*|}
+  grep -qF -- "$s" "$ROOT/$f" || {
+    echo "FAIL: $f lost the explicit GPT effort in: $s"
+    fail=1
+  }
+done
+for f in SKILL.md references/cli-reference.md references/party-mode.md; do
+  # Any code line that starts an answer-only `codex exec` must carry model_reasoning_effort.
+  # Agent/tool runs (resume, review, --sandbox, --enable) are not answer recipes.
+  awk -v F="$f" '
+    /^[[:space:]]*(codex exec|lane_run [0-9]+ .*codex exec)|\| codex exec / {
+      if ($0 ~ /codex exec (resume|review|--sandbox|--enable)/) next
+      if ($0 !~ /model_reasoning_effort/) {
+        printf "FAIL: %s:%d codex answer recipe without an explicit model_reasoning_effort\n", F, NR
+        rc = 1
+      }
+    }
+    END { exit rc }
+  ' "$ROOT/$f" || fail=1
+done
+
 if [ "$fail" -eq 0 ]; then
   echo "OK: model-pin docs do not teach \`codex models\` as a catalog; print-model-catalog.sh is linked."
 fi

@@ -6,17 +6,21 @@ Generic lane (codex, opencode, zcode, ...):
   Captures stdout and prints it only when CMD exits 0 with non-blank output.
 
 Claude lane (claude_relay, fable_relay):
-    relay_run.py --claude --deadline SECS [--budget USD] [--isolate] [--stdin FILE] -- CLAUDE-ARGS...
+    relay_run.py --claude --deadline SECS [--budget USD | --default-budget USD] [--isolate]
+                 [--stdin FILE] -- CLAUDE-ARGS...
   Runs `claude CLAUDE-ARGS --output-format stream-json --verbose`, prints a heartbeat on stderr
   while the model works, renders the caller's --output-format (text by default, json or
   stream-json) on stdout, and prints one accounting line on stderr after every run: served
   model, duration, output tokens, total_cost_usd and why it stopped.
-  --budget adds --max-budget-usd unless the caller passed one ("0" or "none" = no cap).
+  --budget adds --max-budget-usd in every case, unless the caller passed one ("0" or "none" = no
+  cap). --default-budget adds it only when the child will bill metered credentials (an API key,
+  a bearer token or a cloud provider), never for a subscription login; see metered_auth().
   --isolate adds --setting-sources "" and --safe-mode unless the caller chose settings sources,
   --safe-mode or --bare itself.
 
 Environment: HEADLESS_RELAY_HEARTBEAT (seconds between heartbeat lines, default 30, 0 = off),
-HEADLESS_RELAY_RECEIPT (optional path for a JSON receipt of the run).
+HEADLESS_RELAY_RECEIPT (optional path for a JSON receipt of the run), HEADLESS_RELAY_CLAUDE_BILLING
+(api or subscription: overrides the metered-credential check, e.g. for an apiKeyHelper in settings).
 
 Exit status: 0 answer; 2 usage; 3 exit 0 with an empty answer; 4 stopped on the budget cap;
 124 deadline (the process group was killed); 128+N on signal N; 127 command not found;
@@ -54,7 +58,8 @@ def note(msg):
 
 
 def parse(argv):
-    opts = {"deadline": None, "stdin": None, "budget": None, "claude": False, "isolate": False}
+    opts = {"deadline": None, "stdin": None, "budget": None, "default_budget": None, "claude": False,
+            "isolate": False}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -62,10 +67,10 @@ def parse(argv):
             return opts, argv[i + 1:]
         if a in ("--claude", "--isolate"):
             opts[a[2:]] = True
-        elif a in ("--deadline", "--stdin", "--budget"):
+        elif a in ("--deadline", "--stdin", "--budget", "--default-budget"):
             if i + 1 >= len(argv):
                 raise Usage("%s needs a value" % a)
-            opts[a[2:]] = argv[i + 1]
+            opts[a[2:].replace("-", "_")] = argv[i + 1]
             i += 1
         else:
             raise Usage("unknown option %r" % a)
@@ -126,11 +131,34 @@ def cancel_group(proc):
     return proc.wait()
 
 
+# Credentials that Claude Code ranks above a subscription login and that bill per token
+# (https://code.claude.com/docs/en/authentication, "Authentication precedence"): a cloud provider,
+# ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY ("In non-interactive mode (-p), the key is always used").
+# Only presence is checked; values are never read. An apiKeyHelper lives in settings files, which
+# this runner does not read: set HEADLESS_RELAY_CLAUDE_BILLING=api for it.
+METERED_ENV = ("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+               "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
+
+
+def metered_auth():
+    forced = os.environ.get("HEADLESS_RELAY_CLAUDE_BILLING", "")
+    if forced not in ("", "api", "subscription"):
+        raise Usage("HEADLESS_RELAY_CLAUDE_BILLING must be api or subscription")
+    if forced:
+        return forced == "api"
+    return any(os.environ.get(name) for name in METERED_ENV)
+
+
+def check_budget(value):
+    if not re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,4})?", value) or float(value) <= 0:
+        raise Usage("budget must be a positive number of dollars, 0 or none")
+
+
 def has_opt(args, name):
     return any(a == name or a.startswith(name + "=") for a in args)
 
 
-def claude_argv(args, budget, isolate):
+def claude_argv(args, budget, isolate, default_budget=None):
     """Return (argv, caller output format, effective cap). Option values are not parsed:
     a prompt that is exactly an option name such as --verbose is not supported."""
     fmt, out, it = "text", [], iter(args)
@@ -160,9 +188,12 @@ def claude_argv(args, budget, isolate):
     extra = ["--output-format", "stream-json"]
     if "--verbose" not in out:
         extra.append("--verbose")
+    if budget is not None and default_budget is not None:
+        raise Usage("use --budget or --default-budget, not both")
+    if budget is None and default_budget is not None and metered_auth():
+        budget = default_budget
     if cap is None and budget not in (None, "", "0", "none"):
-        if not re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,4})?", budget) or float(budget) <= 0:
-            raise Usage("budget must be a positive number of dollars, 0 or none")
+        check_budget(budget)
         cap = budget
         extra += ["--max-budget-usd", budget]
     if isolate and "--bare" not in out:
@@ -185,6 +216,7 @@ class ClaudeStream:
         self.events = 0
         self.last_event = time.monotonic()
         self.model = None
+        self.auth = None
 
     def line(self, raw):
         if self.passthrough:
@@ -201,6 +233,8 @@ class ClaudeStream:
         kind, sub = d.get("type"), d.get("subtype")
         if kind == "system" and sub == "init":
             self.model = d.get("model")
+            if isinstance(d.get("apiKeySource"), str):
+                self.auth = d["apiKeySource"]
         elif kind == "system" and sub == "thinking_tokens":
             if isinstance(d.get("estimated_tokens"), int):
                 self.thinking = d["estimated_tokens"]
@@ -250,11 +284,13 @@ def run(opts, cmd):
         raise Usage("no command given")
     cap = None
     if opts["claude"]:
-        cmd, fmt, cap = claude_argv(cmd, opts["budget"], opts["isolate"])
+        if opts["default_budget"] not in (None, "", "0", "none"):
+            check_budget(opts["default_budget"])
+        cmd, fmt, cap = claude_argv(cmd, opts["budget"], opts["isolate"], opts["default_budget"])
         stream = ClaudeStream(fmt == "stream-json")
     else:
-        if opts["budget"] is not None or opts["isolate"]:
-            raise Usage("--budget and --isolate need --claude")
+        if opts["budget"] is not None or opts["default_budget"] is not None or opts["isolate"]:
+            raise Usage("--budget, --default-budget and --isolate need --claude")
         fmt, stream = None, None
     name = os.path.basename(cmd[0])
     if os.name != "posix" or not all(hasattr(os, n) for n in ("waitid", "WNOWAIT", "WEXITED", "WNOHANG", "P_PID")):
@@ -377,15 +413,19 @@ def finish_claude(name, verdict, status, st, fmt, cap, rec):
     usage = (res or {}).get("usage") or {}
     served = {k: (v or {}).get("outputTokens") for k, v in ((res or {}).get("modelUsage") or {}).items()} \
         if isinstance((res or {}).get("modelUsage"), dict) else {}
-    rec.update(budget_usd=cap, requested_model=st.model, served_models=served,
-               output_tokens=usage.get("output_tokens"), cost_usd=(res or {}).get("total_cost_usd"),
+    rec.update(budget_usd=cap, requested_model=st.model, served_models=served, api_key_source=st.auth,
+               output_tokens=usage.get("output_tokens"), est_cost_usd=(res or {}).get("total_cost_usd"),
                thinking_tokens_estimate=st.thinking, answer_chars=st.text_chars,
                subtype=(res or {}).get("subtype"))
 
     def account(stop):
         models = ",".join("%s(%s)" % (k, v) for k, v in served.items()) or "unreported"
-        note("%s served=%s duration=%.1fs output_tokens=%s cost_usd=%s stop=%s"
-             % (name, models, rec["duration_s"], rec["output_tokens"], rec["cost_usd"], stop))
+        note("%s served=%s duration=%.1fs output_tokens=%s est_cost_usd=%s (list-price estimate; plan usage "
+             "on a subscription unless usage credits apply) stop=%s"
+             % (name, models, rec["duration_s"], rec["output_tokens"], rec["est_cost_usd"], stop))
+        if cap is None and st.auth not in (None, "", "none"):
+            note("%s authenticated with %s and ran without a budget cap; set HEADLESS_RELAY_CLAUDE_BILLING=api "
+                 "or a HEADLESS_RELAY_*_BUDGET_USD value to cap metered runs" % (name, st.auth))
 
     def emit_text(text):
         if fmt == "text" and text:
@@ -413,7 +453,7 @@ def finish_claude(name, verdict, status, st, fmt, cap, rec):
         return rc
     if res.get("subtype") == "error_max_budget_usd":
         account("budget_cap")
-        note("%s stopped on the budget cap (--max-budget-usd %s) after spending $%s. Claude Code checks the "
+        note("%s stopped on the budget cap (--max-budget-usd %s) at an estimated $%s. Claude Code checks the "
              "cap after each model turn, so a tools-off relay overshoots it instead of stopping early; "
              "%s" % (name, cap, res.get("total_cost_usd"),
                      "the last assistant text is printed" if st.last_text and fmt == "text" else "no answer text was kept"))
