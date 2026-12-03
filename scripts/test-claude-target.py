@@ -150,6 +150,9 @@ def contract(text, quick=False):
             ("opus-caller-effort", {"HEADLESS_RELAY_CLAUDE_MODEL": opus}, ["--effort", "low"], ["-p", "q", "--effort", "low", "--model", opus] + tail, None),
             ("sonnet-no-effort", {"HEADLESS_RELAY_CLAUDE_MODEL": "claude-sonnet-5-5"}, [], ["-p", "q", "--model", "claude-sonnet-5-5"] + tail, None),
             ("parent-effort-native", {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, [], ["-p", "q"] + tail, "low"),
+            ("parent-effort-caller-flag", {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, ["--effort", "max"], ["-p", "q", "--effort", "max"] + tail, None),
+            ("parent-effort-opus-caller-flag", {"CLAUDE_CODE_EFFORT_LEVEL": "low", "HEADLESS_RELAY_CLAUDE_MODEL": opus}, ["--effort=high"], ["-p", "q", "--effort=high", "--model", opus] + tail, None),
+            ("parent-effort-opus", {"CLAUDE_CODE_EFFORT_LEVEL": "low", "HEADLESS_RELAY_CLAUDE_MODEL": opus}, [], ["-p", "q", "--model", opus, "--effort", "xhigh"] + tail, "xhigh"),
         ]
         for name, extra, args, expected, effort_env in semantics:
             receipt = base / "sem.json"
@@ -162,6 +165,23 @@ def contract(text, quick=False):
             count += 1
             if run.returncode or actual.get("argv") != expected or actual.get("effort_env") != effort_env:
                 failures.append(f"semantics/{name}: rc={run.returncode} expected={expected!r} effort_env={effort_env!r}; got {actual!r} stderr={run.stderr[-200:]!r}")
+        # A non-Anthropic ANTHROPIC_BASE_URL: one warning naming the host only; refusal only on opt-in.
+        for url, require, want_rc, want_warn in (
+                ("https://gw.example.test/anthropic?token=t0", "0", 0, True),
+                ("https://api.anthropic.com/", "1", 0, False),
+                ("gw.example.test:8080", "1", 2, False)):
+            receipt = base / "sem.json"
+            receipt.unlink(missing_ok=True)
+            env = {"HOME": str(home), "PATH": str(bin_dir), "ARGV_RECEIPT": str(receipt), "HEADLESS_RELAY_ROOT": str(ROOT),
+                   "HEADLESS_RELAY_HEARTBEAT": "0", "ANTHROPIC_BASE_URL": url, "HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC": require}
+            run = subprocess.run(["/bin/bash", "-c", "set -eu\n" + helper + "\nclaude_relay -p q"], env=env, cwd=project,
+                                 capture_output=True, text=True, timeout=30)
+            count += 1
+            warned = run.stderr.count("ANTHROPIC_BASE_URL points at gw.example.test, not api.anthropic.com") == 1 \
+                and "via=gw.example.test" in run.stderr
+            if run.returncode != want_rc or warned != want_warn or "token=t0" in run.stderr \
+                    or (want_rc == 2) != (not receipt.exists()) or (want_rc == 2 and "refusing" not in run.stderr):
+                failures.append(f"base-url/{url}/{require}: rc={run.returncode} stderr={run.stderr[-300:]!r}")
     return count, failures
 
 
@@ -198,7 +218,8 @@ def main():
         "explicit budget ignored": ('then bo=--budget bv=$HEADLESS_RELAY_CLAUDE_BUDGET_USD; fi', 'then :; fi'),
         "opus not xhigh": ('*opus*) e=xhigh ;;', '*opus*) e=high ;;'),
         "effort on native selection": ('  e=${HEADLESS_RELAY_CLAUDE_EFFORT:-}\n', '  e=${HEADLESS_RELAY_CLAUDE_EFFORT:-medium}\n'),
-        "caller effort ignored": ('--effort|--effort=*) e= ;;', '--effort|--effort=*) ;;'),
+        "caller effort ignored": ('--effort|--effort=*) e=; unset CLAUDE_CODE_EFFORT_LEVEL ;;', '--effort|--effort=*) unset CLAUDE_CODE_EFFORT_LEVEL ;;'),
+        "parent effort env beats caller flag": ('--effort|--effort=*) e=; unset CLAUDE_CODE_EFFORT_LEVEL ;;', '--effort|--effort=*) e= ;;'),
         "no deadline": ('--deadline "${HEADLESS_RELAY_CLAUDE_TIMEOUT:-600}"', '--deadline 999999'),
         "lost override": ('--model "$HEADLESS_RELAY_CLAUDE_MODEL"', '--model always-wrong'),
         "split override": ('--model "$HEADLESS_RELAY_CLAUDE_MODEL"', '--model $HEADLESS_RELAY_CLAUDE_MODEL'),

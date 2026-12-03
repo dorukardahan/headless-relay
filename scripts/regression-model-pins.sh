@@ -168,7 +168,9 @@ for want in \
   "SKILL.md|codex exec -c $GPT_EFFORT < /tmp/handoff.md" \
   "SKILL.md|lane_run 600 --stdin /tmp/handoff.md codex exec -c $GPT_EFFORT >" \
   "references/party-mode.md|lane_run 600 --stdin brief codex exec -c $GPT_EFFORT" \
-  "references/role-routing.md|-c $GPT_EFFORT </dev/null"; do
+  "references/role-routing.md|-c $GPT_EFFORT </dev/null" \
+  "SKILL.md|-c approval_policy=\"never\" -c $GPT_EFFORT" \
+  "SKILL.md|codex exec review -c $GPT_EFFORT --uncommitted"; do
   f=${want%%|*}; s=${want#*|}
   grep -qF -- "$s" "$ROOT/$f" || {
     echo "FAIL: $f lost the explicit GPT effort in: $s"
@@ -177,16 +179,25 @@ for want in \
 done
 for f in SKILL.md references/cli-reference.md references/party-mode.md; do
   # Any code line that starts an answer-only `codex exec` must carry model_reasoning_effort.
-  # Agent/tool runs (resume, review, --sandbox, --enable) are not answer recipes.
+  # Agentic edit runs (--sandbox workspace-write) and resume are not answer recipes; a
+  # multi-line call carries the flag on a continuation line, so look ahead two lines.
   awk -v F="$f" '
-    /^[[:space:]]*(codex exec|lane_run [0-9]+ .*codex exec)|\| codex exec / {
-      if ($0 ~ /codex exec (resume|review|--sandbox|--enable)/) next
-      if ($0 !~ /model_reasoning_effort/) {
-        printf "FAIL: %s:%d codex answer recipe without an explicit model_reasoning_effort\n", F, NR
-        rc = 1
+    { line[NR] = $0 }
+    END {
+      for (n = 1; n <= NR; n++) {
+        l = line[n]
+        if (l !~ /^[[:space:]]*(codex exec|lane_run [0-9]+ .*codex exec)|\| codex exec /) continue
+        if (l ~ /codex exec (resume|--sandbox)/) continue
+        call = l
+        k = n
+        while (call ~ /\\$/ && k < n + 3) { k++; call = call " " line[k] }
+        if (call !~ /model_reasoning_effort/) {
+          printf "FAIL: %s:%d codex answer recipe without an explicit model_reasoning_effort\n", F, n
+          rc = 1
+        }
       }
+      exit rc
     }
-    END { exit rc }
   ' "$ROOT/$f" || fail=1
 done
 

@@ -89,6 +89,7 @@ lives in `references/reprompter-relay.md`.
 | `scripts/regression-fable-target.sh` / `scripts/test-fable-target.py` | Offline stdlib Python regression for the shipped `fable_relay` / `fable_relay_deep` helpers under sh/bash with a stream-json `claude` stub: council mode (`high`, no `ultrathink`, 600 s; `xhigh` for an Opus model) and deep mode (`max` + `ultrathink`, 1200 s), billing-aware caps (none on a subscription login, $2 / $5 with an API key, an explicit budget always wins), env overrides, isolation flags, `CLAUDE_CODE_EFFORT_LEVEL` forced for the child, a deadline that kills a grandchild and returns 124, a budget-cap stop that returns 4, and negative mutations; no real Claude or network. |
 | `scripts/relay_run.py` | Bounded lane runner behind `claude_relay`, `fable_relay` and `lane_run`: own process group, deadline kill (124), empty output is a failure (3), stream-json heartbeat and an accounting line for Claude runs |
 | `scripts/regression-lane-run.sh` / `scripts/test-lane-run.py` | Offline regression for `lane_run` and `glm_answer` with stub CLIs: deadline kill, empty-output rule, status passthrough, `--stdin`, and the single OpenCode-to-ZCode GLM fallback, which must pass `--mode plan` (never yolo) and run from an empty non-git temp directory |
+| `scripts/regression-agy-batch.sh` / `scripts/test-agy-batch.py` | Offline regression for the agy batch sketch in SKILL.md with a stub `agy_run`, under `/bin/bash`, `bash` on PATH and any shell in `HEADLESS_RELAY_TEST_SHELLS` (e.g. a bash 3.2 build): agy runs from the item folder with `--add-dir "$PWD"` and a prompt naming `clip.mp4`; refusals, `NO CLIP`, empty and failed answers are never published; a failed item is tried twice per launch; stale claims are reclaimed by one lane; the lane PID is recorded without `$BASHPID`; negative mutations |
 | `LICENSE.txt` | MIT license |
 
 ## Install
@@ -107,16 +108,19 @@ agent's skills directory:
 | Nous Research Hermes | `~/.hermes/skills/headless-relay/` (also scans `~/.agents/skills/`) |
 | Cursor, ZCode, and other agentskills.io-compatible runtimes | check your agent's skills directory convention; the skill has no platform-specific syntax |
 
-Stable release: [v3.5.0](https://github.com/dorukardahan/headless-relay/releases/tag/v3.5.0).
-See [CHANGELOG.md](CHANGELOG.md) for changes, verification and limitations.
+This README describes v3.5.0. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
+limitations, and the [Releases](https://github.com/dorukardahan/headless-relay/releases) page for
+published tags.
 
-Example (pinned release, including all helper scripts):
+Example (default branch, including all helper scripts; works whether or not a tag exists):
 
 ```bash
-git clone --branch v3.5.0 --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude/skills/headless-relay
+git clone --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude/skills/headless-relay
 ```
 
-To track unreleased development instead, omit `--branch v3.5.0 --depth 1`.
+To pin a release instead, add `--branch <tag>` with a tag listed on the Releases page, for
+example `--branch v3.4.0`. **`--branch v3.5.0` needs the v3.5.0 release:** until that tag is
+published, the command fails with "Remote branch v3.5.0 not found".
 
 ## Requirements
 

@@ -740,14 +740,31 @@ installed and set `HEADLESS_RELAY_ROOT` to its absolute path, as for the Kimi la
   keeps the thinking estimate and streamed characters.
 - **stdin** is `/dev/null`, so a headless call never waits on an open pipe; put context in the
   prompt (command substitution of a file, as in the examples).
+- **Endpoint.** The child inherits the caller's environment, including `ANTHROPIC_BASE_URL` and
+  any token, and isolation does not change that (it drops settings files, not environment
+  variables). A Claude Code profile that points at another provider exports these to every shell
+  it starts. When `ANTHROPIC_BASE_URL` is set and its host is not `api.anthropic.com`, the runner
+  prints one stderr warning naming the host (only the host: a URL can carry credentials) and adds
+  `via=<host>` to the accounting line and `base_url_host` to the receipt.
+  **`served=` cannot prove the provider:** it lists the model ids in Claude Code's `modelUsage`,
+  which echo the requested id. Checked on macOS, Claude Code 2.1.335: `claude -p --model
+  claude-fable-5-2` with `ANTHROPIC_BASE_URL` set to an Anthropic-compatible third-party
+  endpoint (Z.ai's) was answered by GLM, which said so, while `modelUsage` listed
+  `claude-fable-5-2`. Set `HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC=1` to refuse such a run
+  instead (exit 2, nothing started). Refusal is opt-in because LLM gateways, corporate proxies
+  and audit relays set `ANTHROPIC_BASE_URL` legitimately; a default refusal would break those
+  setups, while the warning makes the case visible. A council that labels a lane "Fable" should
+  set it, or unset `ANTHROPIC_BASE_URL` for that lane.
 
 **Effort.** With native model selection `claude_relay` sends no effort, so Claude's own settings
 decide. With an Opus `HEADLESS_RELAY_CLAUDE_MODEL` (an id containing `opus`) it sends `xhigh`:
 on the Artificial Analysis index Opus 5.5 scores 6 points above `high` at `xhigh`, and `max` adds
 1 point for about six times the time (see "Effort per lane" below). `HEADLESS_RELAY_CLAUDE_EFFORT`
 always wins, also with native selection; an `--effort` the caller passes on that call wins over
-both. When the helper picks an effort it also exports `CLAUDE_CODE_EFFORT_LEVEL`, which outranks
-`--effort`, so a parent shell's value cannot quietly win.
+both. `CLAUDE_CODE_EFFORT_LEVEL` outranks `--effort`, so when the helper picks an effort it also
+exports that level, and when the caller passes `--effort` the helper unsets the variable for
+that call; a parent shell's exported value therefore wins only when neither the helper nor the
+caller chose a level (native selection with no override).
 
 ```bash
 # claude_relay: every generic Claude call. Native model selection unless HEADLESS_RELAY_CLAUDE_MODEL
@@ -765,11 +782,13 @@ claude_relay() (
       case "$HEADLESS_RELAY_CLAUDE_MODEL" in *opus*) e=xhigh ;; esac
     fi
   fi
-  if [ -n "$e" ]; then
-    for a in "$@"; do
-      case "$a" in --effort|--effort=*) e= ;; esac   # the caller's own --effort wins
-    done
-  fi
+  for a in "$@"; do
+    case "$a" in
+      # the caller's own --effort wins: drop the helper's level and a parent shell's
+      # CLAUDE_CODE_EFFORT_LEVEL, which would otherwise outrank the flag
+      --effort|--effort=*) e=; unset CLAUDE_CODE_EFFORT_LEVEL ;;
+    esac
+  done
   if [ -n "$e" ]; then
     set -- "$@" --effort "$e"
     CLAUDE_CODE_EFFORT_LEVEL=$e
@@ -893,7 +912,8 @@ itself. Fable 5.2 lists at $8/$40 per Mtok.
 Overrides: `HEADLESS_RELAY_FABLE_MODEL` and `HEADLESS_RELAY_FABLE_EFFORT` (`low` to `max`; `max`
 selects deep mode). The model override also takes another Claude model, for example
 `claude-opus-5-5`, when a workflow wants an Opus lane with the same mechanics. The accounting line
-names the served model from `modelUsage`. Fable 5.2 needs Claude Code 2.1.321 or later. A request
+names the model ids from `modelUsage`; behind a non-Anthropic `ANTHROPIC_BASE_URL` those only
+echo the requested id (see "Endpoint" above). Fable 5.2 needs Claude Code 2.1.321 or later. A request
 that Fable's safety classifiers flag re-runs on another model (Opus 4.8 for cybersecurity, Opus 5
 for biology), which security reviews can trigger; when `modelUsage` names that model, report it
 as the model that answered.
@@ -1422,45 +1442,105 @@ Each call used the existing `agy_run` hard deadline at 900 s, with one retry on 
 lane claims an item with an atomic `mkdir locks/NN` plus an `inflight/NN` file holding the
 lane PID. It skips an item whose output already exists, or whose inflight PID is alive, and
 removes both markers when the item is done, so a relaunch resumes. The runner was started
-detached with `setsid nohup bash runner.sh &`, so it survives the calling agent's turn. The
-aggregate index was built once, after every lane had finished, not per item.
+detached, so it survives the calling agent's turn. (The sketch below now takes over a dead
+claim under a second atomic `mkdir locks/NN.take`: in the offline test two lanes could both
+reclaim the same dead claim with the old remove-and-recreate. A lane killed between that
+`mkdir` and its `rmdir` leaves `locks/NN.take`; remove it by hand.) The aggregate index was built once, after
+every lane had finished, not per item.
+
+**Run agy from inside the item folder and name the clip.** Each item folder holds one file,
+`clip.mp4`. The runner reads `prompt.md` before any `cd`, then runs
+`cd items/NN && agy_run … --add-dir "$PWD"` and the prompt says "Watch clip.mp4 in your
+workspace (read only that file)" — the `watch_clip` pattern. With `--add-dir items/NN` from the
+batch root and a prompt that did not name the file, agy 1.5.23 on Neon could not find the clip:
+`AGY_RO` denies `run_command`, agy has no listing tool and `read_file` on a directory fails, so
+all three lanes of a test batch answered that they could not find the file, and the old sketch
+published those refusals as answers.
+
+**Do not publish a refusal.** `prompt.md` must ask for a first line that proves the clip was
+watched, for example:
+
+```text
+Watch clip.mp4 in your workspace (read only that file).
+If you watched it, make the first line exactly: WATCHED clip.mp4
+If you cannot open or watch it, make the first line exactly: NO CLIP, and say why.
+Then give every on-screen text line and the spoken words, with times.
+```
+
+The runner publishes `out/NN.md` only when the answer's first non-empty line is
+`WATCHED clip.mp4` (case-insensitive, Markdown `*`/`` ` `` ignored). Anything else, such as "I
+could not find the file", returns 5 and is retried once; it is never published, and the next
+launch can claim the item again. A positive marker beats matching refusal phrases, because the
+spoken words in a clip can contain "I can't see" or "could not find" too. The marker is a
+format check, not proof: a model can still claim to have watched a clip it did not read, so
+spot-check a few answers against the clips.
+
+**macOS.** `setsid` is Linux-only (not on macOS's `PATH`); the Python line in the sketch does
+the same detach with the `python3` the skill already needs. macOS `/bin/bash` is 3.2, which has
+no `$BASHPID` (it expands to an empty string), so a lane that recorded `$BASHPID` wrote an empty
+PID and a crashed lane's claim was never reclaimed. The sketch takes the lane PID from a child's
+`$PPID` instead, which works on bash 3.2 and later; `scripts/test-agy-batch.py` runs it under
+every bash it is given, including 3.2.57.
 
 ```bash
-# runner.sh — sketch of that 2026-11-01 agy-only batch. Not a shipped helper, not a guarantee.
-# Define agy_run and AGY_RO once first. bash: $BASHPID is this lane ($$ is the parent). No other model CLI.
-# 4 to 6 lanes were the observed range; one video per call; agy_run 900; one retry.
+# runner.sh — sketch of an agy-only batch. Not a shipped helper, not a guarantee.
+# Define agy_run and AGY_RO once first. No other model CLI in the burst.
+# Layout: prompt.md (names clip.mp4 and asks for the WATCHED line) and items/NN/clip.mp4.
+# Works on bash 3.2 (macOS /bin/bash) and later. One clip per call; agy_run 900; one retry.
 # Detach so the batch outlives the calling agent's turn:
-#   setsid nohup bash runner.sh &
+#   Linux: setsid nohup bash runner.sh </dev/null >runner.log 2>&1 &
+#   macOS (no setsid): nohup python3 -c 'import os,sys; os.fork() and os._exit(0); os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' bash runner.sh </dev/null >runner.log 2>&1 &
 LANES=5
-mkdir -p locks inflight out
-# items/NN/ holds that one clip only. agy can read everything under --add-dir.
-claim() { # $1 = NN. 0 = this lane owns it. mkdir is the atomic claim.
+P=$(cat prompt.md) || exit 2   # read the prompt before any cd
+[ -n "$P" ] || exit 2
+RUN=$$   # this launch; an item that failed in this launch is not tried again until the next one
+mkdir -p locks inflight out failed
+claim() { # $1 = NN, $2 = this lane's PID. 0 = this lane owns it. mkdir is the atomic claim.
   [ -s "out/$1.md" ] && return 1
+  took=
   if ! mkdir "locks/$1" 2>/dev/null; then
     pid=$(cat "inflight/$1" 2>/dev/null || true)
     # alive owner, or a claim that has not recorded a PID yet: leave it
     if [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null; then return 1; fi
-    rm -f "inflight/$1"
-    rmdir "locks/$1" 2>/dev/null || return 1
-    mkdir "locks/$1" 2>/dev/null || return 1
+    # dead owner: one lane takes the claim over, under a second atomic mkdir
+    mkdir "locks/$1.take" 2>/dev/null || return 1
+    took=1
+    if [ "$(cat "inflight/$1" 2>/dev/null || true)" != "$pid" ]; then
+      rmdir "locks/$1.take"; return 1   # someone else took it, or it finished
+    fi
   fi
-  printf '%s\n' "$BASHPID" > "inflight/$1"
+  printf '%s\n' "$2" > "inflight/$1"
+  [ -z "$took" ] || rmdir "locks/$1.take"
+  # re-check under the claim: another lane may have finished this item since the first check
+  if [ -s "out/$1.md" ] || [ "$(cat "failed/$1" 2>/dev/null)" = "$RUN" ]; then
+    rm -f "inflight/$1"; rmdir "locks/$1" 2>/dev/null || true; return 1
+  fi
 }
-run_one() { # $1 = items/NN, $2 = NN. Publish out/NN.md only after a non-empty answer.
+watched() { # 0 = the first non-empty line is the marker prompt.md asks for
+  printf '%s\n' "$1" | sed -n '/[^[:space:]]/{p;q;}' | tr -d '*`\r' \
+    | grep -Eqix '[[:space:]]*WATCHED clip\.mp4[[:space:]]*'
+}
+run_one() { # $1 = items/NN/, $2 = NN. Publish out/NN.md only after a watched, non-empty answer.
   try() {
-    text=$(agy_run 900 -p "$(cat prompt.md)" --model gemini-4-neon-high --add-dir "$1" --settings "$AGY_RO" </dev/null) || return $?
+    text=$(cd "$1" && agy_run 900 -p "$P" --model gemini-4-neon-high --add-dir "$PWD" --settings "$AGY_RO" </dev/null) || return $?
     [ -n "$text" ] || return 3   # empty answer: existing agy 1.3.x failure
+    if ! watched "$text"; then
+      printf 'item %s: no "WATCHED clip.mp4" first line, not published\n' "$2" >&2
+      return 5
+    fi
     printf '%s\n' "$text"
   }
-  try "$1" > "out/$2.md.tmp" || try "$1" > "out/$2.md.tmp" || return $?
+  try "$1" "$2" > "out/$2.md.tmp" || try "$1" "$2" > "out/$2.md.tmp" || return $?
   mv "out/$2.md.tmp" "out/$2.md"
 }
 lane() {
+  me=$(exec sh -c 'echo "$PPID"')   # this lane's PID; $BASHPID is empty on bash 3.2
+  [ -n "$me" ] || { echo "lane: cannot read its own PID" >&2; return 1; }
   for dir in items/*/; do
-    [ -d "$dir" ] || continue
+    [ -f "${dir}clip.mp4" ] || continue
     id=$(basename "$dir")
-    claim "$id" || continue
-    run_one "$dir" "$id" || rm -f "out/$id.md.tmp"
+    claim "$id" "$me" || continue
+    run_one "$dir" "$id" || { rm -f "out/$id.md.tmp"; printf '%s\n' "$RUN" > "failed/$id"; }
     rm -f "inflight/$id"
     rmdir "locks/$id" 2>/dev/null || true
   done
@@ -1473,13 +1553,19 @@ wait
 for f in out/*.md; do [ -f "$f" ] && printf '%s\n' "$f" >> index.txt; done
 ```
 
-The model id has to be one this account's `agy models` lists. That run used `gemini-4-argon-high`;
-Argon left Antigravity on 2026-11-30 (see the Gemini notes in references/cli-reference.md). The
-sketch named `gemini-4-hydrogen-high` from 2026-11-25 and now names `gemini-4-neon-high`, the
-default Gemini model since 2026-12-02 (`gemini-4-hydrogen-high` is the fallback). **Not yet
-live-verified on Neon:** the 65-clip batch observation has not been repeated on Neon or Hydrogen. An empty answer is still a failure: agy 1.3.x exits 0 with no text when it
-denies a tool, which is why the sketch treats empty output as exit 3 (the same rule as
-`agy_answer`). A failed attempt does not leave `out/NN.md`, so the next launch can claim it.
+The model id has to be one this account's `agy models` lists. The 2026-11-01 run used
+`gemini-4-argon-high`; Argon left Antigravity on 2026-11-30 (see the Gemini notes in
+references/cli-reference.md). The sketch named `gemini-4-hydrogen-high` from 2026-11-25 and now
+names `gemini-4-neon-high`, the default Gemini model since 2026-12-02 (`gemini-4-hydrogen-high`
+is the fallback). **One observation on Neon** (2026-12-03, agy 1.5.23, macOS): three 3 s clips
+with on-screen text and speech, three lanes, this layout (`clip.mp4` per folder, run from the
+item folder, a prompt that names the file): 3 of 3 correct, text and speech word for word, 33 s
+for the whole batch. That run's prompt did not yet ask for the `WATCHED` line; the marker check
+itself is covered by an offline test with a stub `agy_run`, not by a Neon run. An empty answer
+is still a failure: agy 1.3.x exits 0 with no text when it denies a tool, which is why the
+sketch treats empty output as exit 3 (the same rule as `agy_answer`). A failed attempt does not
+leave `out/NN.md`; it leaves `failed/NN` with the launch's PID, so other lanes of the same
+launch do not retry it (one attempt plus one retry per launch), and the next launch can claim it.
 
 ### Scenario D — the model must read the repo or run git/gh
 Only Codex needs special handling: its default sandbox blocks file writes AND the network.
@@ -1541,7 +1627,8 @@ mode = "full"
 
 ```bash
 codex exec --enable network_proxy -c default_permissions="review-net" \
-  -c approval_policy="never" "review PR 123 with gh pr diff and flag correctness bugs"
+  -c approval_policy="never" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" \
+  "review PR 123 with gh pr diff and flag correctness bugs"
 ```
 
 `approval_policy="never"` matters when your config uses `on-request` with an auto-reviewer. That
@@ -1602,7 +1689,7 @@ working directory. The fresh-directory `kimi_relay` helper is intentionally one-
 Use **Codex** for repo-diff review; its review affordance beats a hand-written prompt:
 
 ```bash
-codex exec review --uncommitted          # reviews staged + unstaged + untracked
+codex exec review -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" --uncommitted   # staged + unstaged + untracked
 ```
 
 Prefer Codex for repo review. `grok --check` runs Grok in the repo with its tools, so it reads
@@ -1640,8 +1727,9 @@ perl -e 'alarm shift; exec @ARGV' 480 \
 # call the model makes instead). Run agy_image SOLO (the agy parallel-burst hang applies to media
 # too). The Google-account login covers it: no API key, no OpenRouter. Verified 2026-10-14 on
 # agy 1.3.4 with 3.8 Flash; re-run 2026-11-25 on agy 1.5.17 with Gemini 4 Hydrogen (High). The model
-# below is now Gemini 4 Neon (High), the default since 2026-12-02: NOT YET LIVE-VERIFIED for images
-# on Neon (one Neon run on 2026-11-25 returned no SAVED: path); if it fails, use "Gemini 4 Hydrogen
+# below is now Gemini 4 Neon (High), the default since 2026-12-02. One Neon run on 2026-12-03 (agy
+# 1.5.23, macOS): exit 0 in 41 s, saved a 199 KB JPEG matching the prompt. One run, not a guarantee:
+# an earlier Neon run (2026-11-25) returned no SAVED: path; if it fails, use "Gemini 4 Hydrogen
 # (High)" (details in references/cli-reference.md).
 # agy 1.3.x: images come from the built-in image-generator subagent and land in agy's own
 # conversation folder; copy one out only if the reported path, symlinks resolved, is inside THIS run's folder,

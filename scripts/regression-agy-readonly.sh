@@ -60,8 +60,8 @@ for f in "$SKILL" "$ROOT/references/cli-reference.md"; do
 done
 grep -q 'agy_run 600 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Neon (High)" --settings "$AGY_RO"' "$SKILL" \
   || fail "consensus Gemini example lacks AGY_RO or the Neon pin"
-grep -q 'agy_run 900 -p "$(cat prompt.md)" --model gemini-4-neon-high --add-dir "$1" --settings "$AGY_RO"' "$SKILL" \
-  || fail "parallel agy batch lacks AGY_RO or the Neon pin"
+grep -q 'text=$(cd "$1" && agy_run 900 -p "$P" --model gemini-4-neon-high --add-dir "$PWD" --settings "$AGY_RO"' "$SKILL" \
+  || fail "parallel agy batch lacks AGY_RO, the Neon pin or the item-folder cd"
 
 # Neon is the default in every agy recipe; Hydrogen appears only in fallback notes and comments.
 for f in "$SKILL" "$ROOT/references/cli-reference.md"; do

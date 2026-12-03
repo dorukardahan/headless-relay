@@ -888,9 +888,11 @@ subagent writes the image.
 - Since 2026-12-03 every agy recipe defaults to `"Gemini 4 Neon (High)"` (`gemini-4-neon-high`):
   agy 1.5.23 on macOS lists `gemini-4-neon-low|medium|high|xhigh` next to the Hydrogen and Carbon
   tiers. On the Artificial Analysis index (free v2 endpoint, read 2026-12-03) Neon High scores 60
-  at a 42 s median response; Neon xhigh 62 at 104 s. `agy_image` and the parallel batch sketch
-  are **not yet live-verified on Neon** (one Neon `agy_image` run on 2026-11-25 returned no
-  `SAVED:` path); if either fails, switch that call to Hydrogen.
+  at a 42 s median response; Neon xhigh 62 at 104 s. One run each on Neon, 2026-12-03, agy
+  1.5.23, macOS: `agy_image` exited 0 in 41 s and saved a 199 KB JPEG matching the prompt (an
+  earlier Neon run on 2026-11-25 returned no `SAVED:` path); the parallel batch sketch, run from
+  each item folder with `clip.mp4` named in the prompt, got 3 of 3 clips right in 33 s with three
+  lanes. If either fails, switch that call to Hydrogen.
 
 The standalone Gemini CLI (`gemini`, `google-gemini/gemini-cli`) is still released, but it is not
 a drop-in lane for personal Google accounts. Its source (0.62.0, `code_assist/setup.ts`) puts a
@@ -970,8 +972,9 @@ run can report. Since 2026-12-03 the recipes below use `"Gemini 4 Neon (High)"`.
 they used `"Gemini 4 Hydrogen (High)"`: on agy 1.5.17 it passed both the image check (`agy_image`
 saved the requested image in 48 s) and the `watch_clip` check, and it remains the fallback. Neon
 passed `watch_clip` (again on agy 1.5.21, where it became the video default on 2026-12-02), but
-in one `agy_image` run on 2026-11-25 it returned no `SAVED:` path, so `agy_image` on Neon is not
-yet live-verified; use Hydrogen for images if Neon fails.
+in one `agy_image` run on 2026-11-25 it returned no `SAVED:` path. One later Neon run
+(2026-12-03, agy 1.5.23, macOS) exited 0 in 41 s and saved a 199 KB JPEG matching the prompt;
+that is one run, so use Hydrogen for images if Neon fails.
 
 Notes, all live-verified:
 - **Print mode auto-denies tools on 1.3.4** (on 1.5.13 only tools that still need a prompt, such
@@ -1004,9 +1007,15 @@ Notes, all live-verified:
   900 s deadline and one retry. A lane claimed an item with an atomic `mkdir locks/NN` plus an
   `inflight/NN` file holding the lane PID, skipped output that already existed or an inflight
   PID that was still alive, and removed both markers when done. The runner was
-  `setsid nohup bash runner.sh &`. The aggregate index was built once, after every lane
-  finished. One observation, not a guarantee. The sketch is in SKILL.md, "Batch jobs: parallel
-  agy lanes".
+  `setsid nohup bash runner.sh &` (Linux; `setsid` is not on macOS, see the sketch for a Python
+  detach). The aggregate index was built once, after every lane finished. One observation, not
+  a guarantee. The sketch is in SKILL.md, "Batch jobs: parallel agy lanes". On agy 1.5.23 (Neon,
+  macOS) the sketch's old layout failed: with `--add-dir items/NN` from the batch root and a
+  prompt that did not name the file, every lane answered that it could not find the clip
+  (`AGY_RO` denies `run_command`, there is no listing tool, `read_file` on a directory fails), and
+  the runner published those refusals. The sketch now runs agy from the item folder with
+  `--add-dir "$PWD"`, names `clip.mp4` in the prompt, publishes only answers whose first line is
+  `WATCHED clip.mp4`, and records the lane PID in a way that works on macOS's bash 3.2.
 - **Bound every run with `agy_run`.** agy is a Go binary, and Go programs ignore SIGALRM, so the
   usual macOS `perl -e 'alarm …; exec agy …'` wrapper does not stop it: a 3 s alarm let a 60 s
   run finish with exit 0 (1.3.4, 2026-10-14). `agy_run` runs agy in a process group led by a
@@ -1233,7 +1242,7 @@ agy_image() (   # usage: agy_image "description" OUTPUT-DIR   (exit 3 = no image
   # a write probe first, so an unwritable OUTPUT-DIR fails before any generation
   probe=$(mktemp "$2/.agyimg.XXXXXX") && rm -f "$probe" || { echo "agy_image: cannot write to $2" >&2; exit 2; }
   out=$(cd "$W" && agy_run 600 -p "Use your image-generator subagent now to generate $1. Do not call MCP or memory tools, and do not run shell commands. When done, print exactly: SAVED: <absolute path>." \
-    --model "Gemini 4 Neon (High)" --output-format json </dev/null)   # not yet live-verified on Neon; fallback: "Gemini 4 Hydrogen (High)"
+    --model "Gemini 4 Neon (High)" --output-format json </dev/null)   # Neon: one run, 41 s, agy 1.5.23 macOS; fallback: "Gemini 4 Hydrogen (High)"
   rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
   cid=$(printf '%s' "$out" | jq -r '.conversation_id // empty')
   src=$(printf '%s' "$out" | jq -r '.response // empty' | sed -n 's/^SAVED: //p' | tail -n 1)

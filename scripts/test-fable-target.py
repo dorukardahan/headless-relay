@@ -208,6 +208,26 @@ def runtime_checks(helper):
             assert "stopped on the budget cap (--max-budget-usd 2)" in run.stderr and "stop=budget_cap" in run.stderr, run.stderr
             assert json.loads((base / "run.json").read_text())["stop"] == "budget_cap"
             print(f"OK: budget cap {Path(shell).name}: exit 4, answer kept, cap named on stderr")
+            # ANTHROPIC_BASE_URL: warn and name only the host for a non-Anthropic endpoint; never print
+            # the rest of the URL; refuse only on opt-in; stay quiet for api.anthropic.com.
+            third = "https://user:not-a-secret@llm-gateway.example.test:8443/api/anthropic?key=abc"
+            run = run_helper(helper, shell, True, {**env, "ANTHROPIC_BASE_URL": third, "HEADLESS_RELAY_HEARTBEAT": "0"},
+                             "fable_relay", [str(pf)], base)
+            assert run.returncode == 0 and run.stdout == "stub answer\n", (run.returncode, run.stderr)
+            assert run.stderr.count("ANTHROPIC_BASE_URL points at llm-gateway.example.test, not api.anthropic.com") == 1, run.stderr
+            assert "cannot prove the provider" in run.stderr and "via=llm-gateway.example.test" in run.stderr, run.stderr
+            assert "not-a-secret" not in run.stderr and "key=abc" not in run.stderr and "/api/anthropic" not in run.stderr, run.stderr
+            assert json.loads((base / "run.json").read_text())["base_url_host"] == "llm-gateway.example.test"
+            for ok_url in ("https://api.anthropic.com", "https://API.anthropic.com./v1"):
+                run = run_helper(helper, shell, True, {**env, "ANTHROPIC_BASE_URL": ok_url, "HEADLESS_RELAY_HEARTBEAT": "0",
+                                 "HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC": "1"}, "fable_relay", [str(pf)], base)
+                assert run.returncode == 0 and "ANTHROPIC_BASE_URL" not in run.stderr and "via=" not in run.stderr, run.stderr
+            (base / "argv.json").unlink(missing_ok=True)
+            run = run_helper(helper, shell, True, {**env, "ANTHROPIC_BASE_URL": third, "HEADLESS_RELAY_HEARTBEAT": "0",
+                             "HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC": "1"}, "fable_relay", [str(pf)], base)
+            assert run.returncode == 2 and run.stdout == "" and "refusing" in run.stderr, (run.returncode, run.stderr)
+            assert not (base / "argv.json").exists(), "claude ran although the endpoint was refused"
+            print(f"OK: base URL {Path(shell).name}: host named once, URL not leaked, refusal only on opt-in")
         big = base / "big.md"
         big.write_text("x" * 6000 + "\n")
         run = run_helper(helper, "/bin/bash", True, {**env, "HEADLESS_RELAY_HEARTBEAT": "0"}, "fable_relay_deep", [str(big)], base)

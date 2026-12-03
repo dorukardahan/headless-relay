@@ -11,7 +11,9 @@ Claude lane (claude_relay, fable_relay):
   Runs `claude CLAUDE-ARGS --output-format stream-json --verbose`, prints a heartbeat on stderr
   while the model works, renders the caller's --output-format (text by default, json or
   stream-json) on stdout, and prints one accounting line on stderr after every run: served
-  model, duration, output tokens, total_cost_usd and why it stopped.
+  model as Claude Code reports it (the requested id; it cannot prove the provider), duration,
+  output tokens, total_cost_usd and why it stopped. A non-Anthropic ANTHROPIC_BASE_URL host is
+  named in a warning and as via= on the accounting line.
   --budget adds --max-budget-usd in every case, unless the caller passed one ("0" or "none" = no
   cap). --default-budget adds it only when the child will bill metered credentials (an API key,
   a bearer token or a cloud provider), never for a subscription login; see metered_auth().
@@ -20,7 +22,10 @@ Claude lane (claude_relay, fable_relay):
 
 Environment: HEADLESS_RELAY_HEARTBEAT (seconds between heartbeat lines, default 30, 0 = off),
 HEADLESS_RELAY_RECEIPT (optional path for a JSON receipt of the run), HEADLESS_RELAY_CLAUDE_BILLING
-(api or subscription: overrides the metered-credential check, e.g. for an apiKeyHelper in settings).
+(api or subscription: overrides the metered-credential check, e.g. for an apiKeyHelper in settings),
+HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC=1 (refuse, exit 2, when ANTHROPIC_BASE_URL points at a
+host other than api.anthropic.com; by default the runner only warns, because LLM gateways and
+proxies set ANTHROPIC_BASE_URL legitimately).
 
 Exit status: 0 answer; 2 usage; 3 exit 0 with an empty answer; 4 stopped on the budget cap;
 124 deadline (the process group was killed); 128+N on signal N; 127 command not found;
@@ -40,6 +45,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 
 CAPTURE_LIMIT = 64 * 1024 * 1024
 TAG = "relay-run"
@@ -147,6 +153,22 @@ def metered_auth():
     if forced:
         return forced == "api"
     return any(os.environ.get(name) for name in METERED_ENV)
+
+
+def base_url_host():
+    """Host of ANTHROPIC_BASE_URL when it is not api.anthropic.com, else None. Only the hostname
+    is ever printed: a URL can carry credentials in its user part or query."""
+    raw = os.environ.get("ANTHROPIC_BASE_URL", "").strip()
+    if not raw:
+        return None
+    try:
+        host = urllib.parse.urlsplit(raw if "://" in raw else "https://" + raw).hostname or ""
+    except ValueError:
+        host = ""
+    host = host.lower().rstrip(".")
+    if host == "api.anthropic.com":
+        return None
+    return host or "an unparseable host"
 
 
 def check_budget(value):
@@ -288,6 +310,15 @@ def run(opts, cmd):
             check_budget(opts["default_budget"])
         cmd, fmt, cap = claude_argv(cmd, opts["budget"], opts["isolate"], opts["default_budget"])
         stream = ClaudeStream(fmt == "stream-json")
+        via = base_url_host()
+        if via and os.environ.get("HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC", "0") == "1":
+            note("ANTHROPIC_BASE_URL points at %s, not api.anthropic.com; refusing because "
+                 "HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC=1" % via)
+            return 2
+        if via:
+            note("warning: ANTHROPIC_BASE_URL points at %s, not api.anthropic.com. The answer comes from "
+                 "whatever model that endpoint serves; served= below only echoes the requested model id "
+                 "and cannot prove the provider." % via)
     else:
         if opts["budget"] is not None or opts["default_budget"] is not None or opts["isolate"]:
             raise Usage("--budget, --default-budget and --isolate need --claude")
@@ -414,15 +445,18 @@ def finish_claude(name, verdict, status, st, fmt, cap, rec):
     served = {k: (v or {}).get("outputTokens") for k, v in ((res or {}).get("modelUsage") or {}).items()} \
         if isinstance((res or {}).get("modelUsage"), dict) else {}
     rec.update(budget_usd=cap, requested_model=st.model, served_models=served, api_key_source=st.auth,
+               base_url_host=base_url_host(),
                output_tokens=usage.get("output_tokens"), est_cost_usd=(res or {}).get("total_cost_usd"),
                thinking_tokens_estimate=st.thinking, answer_chars=st.text_chars,
                subtype=(res or {}).get("subtype"))
 
     def account(stop):
         models = ",".join("%s(%s)" % (k, v) for k, v in served.items()) or "unreported"
-        note("%s served=%s duration=%.1fs output_tokens=%s est_cost_usd=%s (list-price estimate; plan usage "
+        via = base_url_host()
+        note("%s served=%s%s duration=%.1fs output_tokens=%s est_cost_usd=%s (list-price estimate; plan usage "
              "on a subscription unless usage credits apply) stop=%s"
-             % (name, models, rec["duration_s"], rec["output_tokens"], rec["est_cost_usd"], stop))
+             % (name, models, " via=%s" % via if via else "", rec["duration_s"], rec["output_tokens"],
+                rec["est_cost_usd"], stop))
         if cap is None and st.auth not in (None, "", "none"):
             note("%s authenticated with %s and ran without a budget cap; set HEADLESS_RELAY_CLAUDE_BILLING=api "
                  "or a HEADLESS_RELAY_*_BUDGET_USD value to cap metered runs" % (name, st.auth))
