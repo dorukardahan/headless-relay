@@ -107,7 +107,28 @@ Keep `brief.md`, `manifest.json`, `answers/<safe-lane-id>.md`, `status/<safe-lan
 - Do not run Grok in the repository. Pass only the canonical user payload through `grok_relay`.
 - Do not grant repository, network, or parent tool permissions merely because Party Mode was requested; pass only allowed context and retain each transport's least-privilege safety contract.
 
-The parent must use bounded harness cancellation/lifecycle facilities appropriate to each transport. These instructions do not ship process supervision for arbitrary lanes. The older hand-picked shell burst in `SKILL.md` is not a Party receipt collector or an aggregate success check.
+- Start the slowest lanes first so they do not set the council's finish time alone: GLM (`glm_answer`) and Fable (`fable_relay`), then Codex, Kimi and Grok; Gemini runs after the burst, as above.
+- Exit 0 with empty output is a failure for every lane, not an answer; record it as an error receipt with status 3.
+- For GLM, fall back once from `opencode run` to `zcode --prompt` (`glm_answer`) and record the lane as GLM via ZCode when the fallback answered.
+- Report a lane that hit its deadline as `no answer`, with the deadline and its cost (or `cost not reported` plus the token estimate when the CLI was killed before it reported one).
+
+## Lane deadlines
+
+Defaults the helpers use, and what one five-model council on a 25 KB review prompt measured:
+
+| Lane | Helper and default deadline | Observed |
+|------|-----------------------------|----------|
+| GPT | `lane_run 600 --stdin brief codex exec` | about 45 s per round at `high` reasoning |
+| GLM | `glm_answer`, 600 s per attempt (`HEADLESS_RELAY_GLM_TIMEOUT`), so up to twice that with the fallback | `opencode run` exited 0 with empty output after about 5.5 min; `zcode --prompt` answered in about 5.8 min |
+| Fable council | `fable_relay`, 600 s and a $2 cap | `high` answered a 7.4 KB benchmark review in 57 s for $0.22 |
+| Fable deep | `fable_relay_deep`, 1200 s and a $5 cap, narrow follow-ups only | the old `max` + `ultrathink` default on whole 18 to 26 KB briefs: one run hit the caller's 1,200 s deadline with no answer, the next took 1,958 s, 216K output tokens and $9.73; on the 7.4 KB benchmark it took 239 s and $1.05 |
+| Gemini | `agy_answer 600` / `agy_run 600` | about 4.5 min |
+| Kimi | `kimi_relay_file`, `HEADLESS_RELAY_KIMI_TIMEOUT_SECONDS` (default 600) | not measured in that council |
+| Grok | `grok_relay`, `GROK_RELAY_TIMEOUT` (default 300) | not measured in that council |
+
+These are starting points, not guarantees; raise a deadline for a long brief rather than retrying.
+
+The shipped helpers (`lane_run`, `glm_answer`, `claude_relay`, `fable_relay`, `agy_run`, `kimi_relay`, `grok_relay`) bound their own lanes with a deadline that kills the lane's process group. For any other transport the parent must use bounded harness cancellation/lifecycle facilities appropriate to it; these instructions do not ship process supervision for arbitrary lanes. The hand-picked shell burst in `SKILL.md` writes one status file per lane, but it is not a Party receipt collector or an aggregate success check.
 
 ## Synthesis format
 

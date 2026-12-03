@@ -907,7 +907,7 @@ instead, so the Google sign-in went through before the tier check failed.
 | `--input-format stream-json` | One NDJSON message per stdin line, one turn each; requires `--output-format stream-json`. |
 | `--print-timeout <dur>` | Print-mode wait cap. Default `0s` on 1.3.4 (wait until the turn completes; it was `5m0s` on 1.1.x), so always bound the call yourself. When it fires, agy prints `print timeout after … returning partial output` on stderr and still exits 0 (an empty `response` in JSON), so it is not a failure signal; bound the run with `agy_run` instead. |
 | `--model <name>` | A model id or display string from `agy models`, e.g. `gemini-4-hydrogen-high` or `"Gemini 4 Hydrogen (High)"`. Omit to use the user's configured default. |
-| `--effort <level>` | `low\|medium\|high\|xhigh\|max`. Works only with a base model id: `--model gemini-4-hydrogen --effort high`. With a display string such as `"Gemini 4 Hydrogen (High)"` it fails with `--effort is not supported for model`, and `"Gemini 4 Hydrogen"` without a tier suffix is not a valid model. The levels depend on the model: Neon and Hydrogen take `low` to `xhigh`, Carbon takes only `low`, `medium` and `high`. |
+| `--effort <level>` | `low\|medium\|high\|xhigh\|max`. The `CLAUDE_CODE_EFFORT_LEVEL` environment variable outranks this flag. Fable 5.2 defaults to `medium`; `fable_relay` (council mode) sends `high`, `fable_relay_deep` sends `max`. |
 | `--add-dir <path>` | Add a directory to the workspace (repeatable) — it also BECOMES the working directory. Without it agy works in its own scratch dir, `~/.gemini/antigravity-cli/scratch`. |
 | `--mode <mode>` | `accept-edits`, `auto`, `plan` (1.5.13). Headless runs default to `auto` since 1.5.7. An unknown value only warns and runs in Auto. `plan` is not an answer-only mode on 1.5.13; use `--settings "$AGY_RO"`. |
 | `--settings <json\|file>` | Settings for this run only, never saved: settings.json keys, inline or as a file. Unknown keys and values fail before the run. A second `--settings` replaces the first. |
@@ -1495,10 +1495,22 @@ names a fallback model, report that model as the one that answered, not the requ
 | `--agents <json>` | Define custom inline agents. |
 | `--allowedTools "Bash,Read,Edit"` | Pre-approve tools for unattended runs. |
 | `--permission-mode <mode>` | `acceptEdits`, `auto`, `bypassPermissions`, `default`, `dontAsk`, `plan`. |
-| `--max-budget-usd <N>` | Spend guardrail (print mode only). A `--max-turns` flag no longer exists on 2.1.198. |
+| `--max-budget-usd <N>` | Spend guardrail (print mode only), checked after each model turn. A tools-off relay is one turn, so it overshoots the cap and then ends with `subtype: error_max_budget_usd`, exit 1 and an empty JSON `result` (2.1.325: a $0.0012 cap ended at $0.0056). The streamed `assistant` event still holds the text; `relay_run.py` prints it and exits 4. A `--max-turns` flag no longer exists on 2.1.198. |
 | `--fallback-model <model>` | Auto-fallback when the default is unavailable (comma-separated list). |
 
 `stream-json` requires `--verbose`; token-level deltas also need `--include-partial-messages`.
+Without partial messages the stream still carries `system`/`init` (requested model, version,
+`memory_paths`), `system`/`thinking_tokens` events with a running `estimated_tokens` count while
+the model thinks, one `assistant` event per message (its full text) and the final `result`
+event, which is the same object `--output-format json` prints. `relay_run.py` uses the thinking
+count and the time since the last event as its heartbeat. Verified on Claude Code 2.1.325.
+
+| Flag | What it keeps out of a relay child (2.1.325, project/local settings tested) |
+|------|---------------------------------------------------------------------------|
+| `--setting-sources ""` | CLAUDE.md files, settings such as `language`, hooks. Auto-memory stays on. OAuth works. |
+| `--safe-mode` | CLAUDE.md, hooks, MCP servers, plugins, skills, auto-memory. The `language` setting **still applies**. OAuth works. |
+| both | all of the above; this is what `fable_relay` adds by default |
+| `--bare` | everything, but auth becomes `ANTHROPIC_API_KEY` or `apiKeyHelper` only; OAuth and the keychain are never read, so subscription logins fail. Do not use it for subscription relays. |
 Session id lookup for `--resume` is scoped to the current directory and its git worktrees.
 
 Define `claude_relay` from `SKILL.md` before the generic commands below. With an unset or empty

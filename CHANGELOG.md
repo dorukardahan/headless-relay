@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-03
+
+Council-sized Claude and Fable lanes. In a five-model council on a 25 KB review prompt the Fable lane, then at `max` effort with `ultrathink`, ran 33 minutes, produced 216K output tokens and cost $9.73 while the other lanes finished in under 6 minutes; a first attempt hit the caller's 20-minute deadline with no answer, its JSON output stayed empty until the end, and it answered in another language than the prompt's. The `max` answer did hold one valid finding the others missed, so deep mode stays, behind an explicit switch.
+
+### Changed
+
+- `fable_relay` defaults to council mode: `--effort high`, no `ultrathink`, a 600 s deadline (`HEADLESS_RELAY_FABLE_TIMEOUT`) and a $2 cap (`HEADLESS_RELAY_FABLE_BUDGET_USD`). Benchmark (Claude Code 2.1.325, one 7.4 KB review prompt with six planted defects, two of them cross-reference defects, `--tools ""`, 900 s deadline, $4 cap per run, $2.49 total): `high` 57 s / 5,265 output tokens / $0.22 / 6 of 6; `xhigh` 82 s / 8,335 / $0.39 / 6 of 6; `xhigh` + `ultrathink` 207 s / 20,647 / $0.83 / 6 of 6; `max` + `ultrathink` 239 s / 24,873 / $1.05 / 6 of 6; no false positives; every run served `claude-fable-5-2`. The selection rule (the cheapest setting with the best recall that finishes within 10 minutes) picks `high`; `ultrathink` did not raise recall, so council mode leaves it out and warns when a prompt contains it.
+- `claude_relay` and `fable_relay` run under the new `scripts/relay_run.py` (so they need `HEADLESS_RELAY_ROOT`): Claude leads its own process group and the deadline (`HEADLESS_RELAY_CLAUDE_TIMEOUT`, default 600 s) kills the whole group and returns 124; a default `--max-budget-usd` (`HEADLESS_RELAY_CLAUDE_BUDGET_USD`, default 5) is added unless the caller passed one; a stop on the cap is reported on stderr and returns 4; exit 0 with an empty answer returns 3. The caller's `--output-format` (text, json, stream-json) is still honoured.
+- Every Claude and Fable run prints one accounting line on stderr (served model from `modelUsage`, duration, output tokens, `total_cost_usd`, stop reason), plus a JSON receipt when `HEADLESS_RELAY_RECEIPT` is set, and a heartbeat every `HEADLESS_RELAY_HEARTBEAT` seconds (default 30) built from the `thinking_tokens` stream events, so a thinking lane can be told from a stuck one.
+- `fable_relay` adds `--setting-sources ""` and `--safe-mode` by default (`HEADLESS_RELAY_CLAUDE_ISOLATE=0` turns this off). Verified on Claude Code 2.1.325 with a throwaway project: `--setting-sources ""` alone kept out CLAUDE.md, the `language` setting and hooks but not auto-memory; `--safe-mode` alone kept out CLAUDE.md, hooks and auto-memory but still applied `language`; together they kept out all four, and subscription OAuth kept working. `--bare` is documented as unusable for subscription logins. The RePrompter rules for the lane now pin the answer language in the prompt.
+- Party Mode example: GLM and Fable start first, every lane goes through a bounded helper and writes a status file, and the Gemini example deadline is 600 s.
+
+### Added
+
+- `fable_relay_deep` (or `HEADLESS_RELAY_FABLE_EFFORT=max`): `max` effort with `ultrathink` on the first line, 1200 s (`HEADLESS_RELAY_FABLE_DEEP_TIMEOUT`) and $5 (`HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD`), documented for narrow follow-ups after the fast council (only the disputed or uncovered claims, under about 5 KB); it warns on larger prompts.
+- `lane_run SECS [--stdin FILE] CMD...`: the same deadline and empty-output rule for any other one-shot lane.
+- `glm_answer PROMPT-FILE`: GLM through `opencode run`, with one fallback to `zcode --prompt` when OpenCode fails or answers empty (OpenCode 1.19.5 exited 0 with empty output after 5.5 minutes in the council above).
+- `references/party-mode.md`: per-lane deadlines with observed times, slowest lanes first, exit 0 with empty output is a failure, and a timed-out lane is reported as "no answer" with its cost.
+- `scripts/test-lane-run.py` / `scripts/regression-lane-run.sh`; `scripts/test-fable-target.py` and `scripts/test-claude-target.py` cover the deadline (grandchild killed, 124), the budget-cap stop, the two modes and the new mutations.
+
+### Documentation
+
+- `references/cli-reference.md`: `--max-budget-usd` is checked after each model turn, so a tools-off relay overshoots it and its JSON `result` is empty (2.1.325: a $0.0012 cap ended at $0.0056); the stream-json events the runner relies on; what `--setting-sources`, `--safe-mode` and `--bare` keep out of a child.
+
 ## [3.4.0] - 2026-11-25
 
 Model refresh for GLM-5.4 and the Gemini 4 line, ahead of Gemini 4 Argon and Gemini 3.8 Flash leaving Antigravity.

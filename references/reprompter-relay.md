@@ -26,14 +26,22 @@ SKILL.md.
 ## Fable 5.2 lane: always reprompt first
 
 Every prompt to Claude Fable 5.2 is built with RePrompter first, with no exceptions for short
-asks, and goes out through `fable_relay` (see the Fable 5.2 lane section of SKILL.md). This is the
-orchestrating agent's own step: RePrompter's post-output delivery step still targets non-Claude
-models only.
+asks, and goes out through `fable_relay` (council mode) or `fable_relay_deep` (deep mode); see the
+Fable 5.2 lane section of SKILL.md. This is the orchestrating agent's own step: RePrompter's
+post-output delivery step still targets non-Claude models only.
 
 1. Run RePrompter (Improve intent) on the task and save the finished prompt to a file.
-2. Make sure the prompt contains the word `ultrathink`, written plainly. `fable_relay` adds it
-   as the first line when the prompt does not start with it, so the keyword is never missing.
-3. Run `fable_relay PROMPT-FILE`. It sends the prompt at `max` effort.
+2. Pin the answer language and format in the prompt itself, for example "Answer in English" next
+   to the output format. The helpers keep CLAUDE.md files, the `language` setting, hooks and
+   auto-memory out of the child for project and local settings, but the user-level files were not
+   part of that test, and a relay child that inherits a global language setting answers in that
+   language even when the prompt is in another one.
+3. Council mode (the default, `high` effort): leave the word `ultrathink` out of the prompt. The
+   keyword deepens the turn wherever it appears; in the benchmark it cost 2.2x the time and spend
+   without finding more. `fable_relay` warns when the prompt contains it.
+4. Deep mode (`fable_relay_deep`, `max` effort): only for a narrow follow-up after the fast
+   council, with just the disputed or uncovered claims and their evidence, under about 5 KB. The
+   helper puts `ultrathink` on the first line.
 
 ## When NOT to reprompt first
 

@@ -85,8 +85,10 @@ lives in `references/reprompter-relay.md`.
 | `scripts/regression-agy-readonly.sh` | Offline bash regression for the Gemini lane: runs the shipped `agy_answer` with an `agy` argv stub (the `AGY_RO` rules come first; `--settings`, `--mode`, `--output-format` and `--` are refused) and checks that `watch_clip`, Party Mode and the agy batch pass `AGY_RO`; no model calls |
 | `scripts/kimi_relay.py` | Kimi-only external watchdog, physical non-git cwd and empty skills; native CLI retains auth ownership |
 | `scripts/test-kimi-runtime.py` | Synthetic sh/bash lifecycle, path and argv regressions; no real Kimi/network |
-| `scripts/regression-claude-target.sh` / `scripts/test-claude-target.py` | Offline stdlib Python regression: executes the shipped Claude helper with an argv stub under sh/bash, synthetic settings/profiles, and missing/poisoned jq. Tests native delegation, opaque overrides (including printable `[1m]`), resume/error propagation, and negative mutations; no real Claude or network. |
-| `scripts/regression-fable-target.sh` / `scripts/test-fable-target.py` | Offline stdlib Python regression for the shipped `fable_relay` helper under sh/bash with a `claude` argv stub: Fable 5.2 model and `max` effort by default, `CLAUDE_CODE_EFFORT_LEVEL` forced for the child, `ultrathink` added exactly once, overrides, argument and exit-status passthrough, a missing prompt file, and negative mutations; no real Claude or network. |
+| `scripts/regression-claude-target.sh` / `scripts/test-claude-target.py` | Offline stdlib Python regression: executes the shipped Claude helper with a stream-json stub under sh/bash, synthetic settings/profiles, and missing/poisoned jq. Tests native delegation, opaque overrides (including printable `[1m]`), the default deadline and budget-cap arguments, the accounting line, a deadline that returns 124, resume/error propagation, and negative mutations; no real Claude or network. |
+| `scripts/regression-fable-target.sh` / `scripts/test-fable-target.py` | Offline stdlib Python regression for the shipped `fable_relay` / `fable_relay_deep` helpers under sh/bash with a stream-json `claude` stub: council mode (`high`, no `ultrathink`, 600 s, $2) and deep mode (`max` + `ultrathink`, 1200 s, $5), env overrides, isolation flags, `CLAUDE_CODE_EFFORT_LEVEL` forced for the child, a deadline that kills a grandchild and returns 124, a budget-cap stop that returns 4, and negative mutations; no real Claude or network. |
+| `scripts/relay_run.py` | Bounded lane runner behind `claude_relay`, `fable_relay` and `lane_run`: own process group, deadline kill (124), empty output is a failure (3), stream-json heartbeat and an accounting line for Claude runs |
+| `scripts/regression-lane-run.sh` / `scripts/test-lane-run.py` | Offline regression for `lane_run` and `glm_answer` with stub CLIs: deadline kill, empty-output rule, status passthrough, `--stdin`, and the single OpenCode-to-ZCode GLM fallback |
 | `LICENSE.txt` | MIT license |
 
 ## Install
@@ -105,16 +107,16 @@ agent's skills directory:
 | Nous Research Hermes | `~/.hermes/skills/headless-relay/` (also scans `~/.agents/skills/`) |
 | Cursor, ZCode, and other agentskills.io-compatible runtimes | check your agent's skills directory convention; the skill has no platform-specific syntax |
 
-Stable release: [v3.4.0](https://github.com/dorukardahan/headless-relay/releases/tag/v3.4.0).
+Stable release: [v3.5.0](https://github.com/dorukardahan/headless-relay/releases/tag/v3.5.0).
 See [CHANGELOG.md](CHANGELOG.md) for changes, verification and limitations.
 
 Example (pinned release, including all helper scripts):
 
 ```bash
-git clone --branch v3.4.0 --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude/skills/headless-relay
+git clone --branch v3.5.0 --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude/skills/headless-relay
 ```
 
-To track unreleased development instead, omit `--branch v3.4.0 --depth 1`.
+To track unreleased development instead, omit `--branch v3.5.0 --depth 1`.
 
 ## Requirements
 
@@ -204,7 +206,7 @@ Carbon (Ultra/Enterprise). The Claude lane notes the Sonnet 5.5, Haiku 5.5 and F
 gates and the safety-classifier fallback that can swap the served model. Kimi K3.1 Pro is
 documented, but the relay default stays `kimi-code/k3` until a K3.1 CLI alias is verified.
 
-2026-11-25 model refresh (v3.4.0): the GLM lane pins `zai-coding-plan/glm-5.4` (Z.ai's first
+2026-11-25 model refresh (v3.5.0): the GLM lane pins `zai-coding-plan/glm-5.4` (Z.ai's first
 Loop Transformer, launched 2026-11-23, Coding Plan only for now), and the Gemini lane moves to
 `Gemini 4 Hydrogen (High)` because Gemini 4 Argon and Gemini 3.8 Flash leave Antigravity on
 2026-11-30. Hydrogen passed the video and image checks on agy 1.5.17. Since agy 1.5.16, every

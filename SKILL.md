@@ -2,7 +2,7 @@
 name: headless-relay
 description: Headless handoff guide for running other AI models from inside an agent session (any Agent Skills runtime - Claude Code, Codex, Grok Build, Cursor, OpenClaw, Hermes). Covers GPT (codex exec), GLM (opencode run or zcode --prompt), Kimi K3 (native kimi -p), Grok (grok -p), Gemini (Antigravity agy -p), and Claude (claude -p or a subagent) - inline vs file prompts, parallel multi-model consensus, Party/Council Mode across every safely available built-in and custom lane, JSON output, session resume, image/video generation, video understanding (watching a clip), provider-terms compliance. Use for "ask codex", "ask GLM", "ask Kimi", "ask grok", "ask gemini", "ask Claude", "ask Fable", "second opinion", "cross-model review", "consensus", "party mode", "council mode", "ask everyone", "run all available models", "her şeyi dene", "hepsine sor", "compare models", "generate an image", "watch this video", "run headless", "ask another model".
 license: MIT. Complete terms in LICENSE.txt
-metadata: {"version": "3.4.0"}
+metadata: {"version": "3.5.0"}
 ---
 
 # headless-relay
@@ -688,81 +688,180 @@ argument; it deliberately overrides native selection. Model ids are opaque strin
 The printable `[1m]` suffix is a model variant, not ANSI bold. ANSI control sequences start with
 an ESC byte; never remove printable bracket suffixes from a model id.
 
+Every Claude and Fable call runs under `scripts/relay_run.py`, so keep the whole skill directory
+installed and set `HEADLESS_RELAY_ROOT` to its absolute path, as for the Kimi lane. The runner:
+
+- **Deadline.** The call gets a real deadline (`HEADLESS_RELAY_CLAUDE_TIMEOUT`, default 600 s).
+  Claude leads its own process group; at the deadline, or on INT/TERM/HUP, the whole group gets
+  TERM, then KILL, before the leader is reaped (the `kimi_relay.py` pattern). A deadline returns
+  124 and prints no answer; a signal returns 128+N.
+- **Budget cap.** It adds `--max-budget-usd` (`HEADLESS_RELAY_CLAUDE_BUDGET_USD`, default 5;
+  `0` or `none` turns it off) unless the caller passed one. Claude Code checks the cap **after
+  each model turn**: a multi-turn agentic run stops between turns, but a tools-off relay is one
+  turn, so it finishes, overshoots the cap and only then reports `error_max_budget_usd` (and
+  `--output-format json` returns an empty `result`). Verified on Claude Code 2.1.325: a
+  $0.0012 cap ended with a $0.0056 charge and no text in the JSON result. The runner then
+  prints the last assistant text from the stream, says on stderr that the run **stopped on the
+  budget cap** and how much it spent, and returns 4. For a tools-off call that text is the whole
+  answer; with tools it can be an intermediate turn. The deadline is the real spend bound for a
+  one-turn relay.
+- **Progress.** It runs Claude with `--output-format stream-json --verbose` and prints a
+  heartbeat on stderr every `HEADLESS_RELAY_HEARTBEAT` seconds (default 30, `0` = off): seconds
+  elapsed, Claude's running thinking-token estimate (the `system`/`thinking_tokens` events),
+  answer characters so far, and seconds since the last event. A growing thinking count is a
+  lane that is thinking; no event for minutes is a lane that is stuck.
+- **Output.** It prints what the caller asked for with `--output-format`: the final text by
+  default, the final `result` object for `json` (the same object `--output-format json`
+  prints), or every event for `stream-json`. Exit 0 with an empty answer is a failure (3).
+- **Accounting.** After every run one stderr line gives the served model (from `modelUsage`,
+  with its output tokens), duration, output tokens, `total_cost_usd` and why the run stopped.
+  Set `HEADLESS_RELAY_RECEIPT=/path/file.json` to also get those fields as JSON. A run killed at
+  the deadline has no result event, so the CLI reports no cost for it; the receipt keeps the
+  thinking estimate and streamed characters, and the tokens generated before the kill can still
+  be billed.
+- **stdin** is `/dev/null`, so a headless call never waits on an open pipe; put context in the
+  prompt (command substitution of a file, as in the examples).
+
 ```bash
-claude_relay() {
+# claude_relay: every generic Claude call. Native model selection unless HEADLESS_RELAY_CLAUDE_MODEL
+# is set. Bounded: HEADLESS_RELAY_CLAUDE_TIMEOUT (s, default 600) and HEADLESS_RELAY_CLAUDE_BUDGET_USD
+# (default 5). Exit 124 = deadline, 4 = stopped on the budget cap, 3 = empty answer.
+claude_relay() (
+  case "${HEADLESS_RELAY_ROOT:-}" in /*) ;; *) echo "claude_relay: absolute HEADLESS_RELAY_ROOT required" >&2; exit 2;; esac
+  [ -f "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" ] || { echo "claude_relay: scripts/relay_run.py missing" >&2; exit 1; }
   if [ -n "${HEADLESS_RELAY_CLAUDE_MODEL:-}" ]; then
-    claude "$@" --model "$HEADLESS_RELAY_CLAUDE_MODEL"
-  else
-    claude "$@"
+    set -- "$@" --model "$HEADLESS_RELAY_CLAUDE_MODEL"
   fi
-}
+  exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --claude \
+    --deadline "${HEADLESS_RELAY_CLAUDE_TIMEOUT:-600}" --budget "${HEADLESS_RELAY_CLAUDE_BUDGET_USD:-5}" -- "$@"
+)
 ```
 
-### Fable 5.2 lane: RePrompter first, max effort, `ultrathink`
+### Fable 5.2 lane: council mode by default, deep mode on request
 
-Every relay to Claude Fable 5.2 goes through `fable_relay`, never through a bare `claude_relay` call:
+Every relay to Claude Fable 5.2 goes through `fable_relay` (council mode) or `fable_relay_deep`
+(deep mode), never through a bare `claude_relay` call. Build the prompt with RePrompter first and
+save it to a file ([references/reprompter-relay.md](references/reprompter-relay.md)), then run
+`fable_relay PROMPT-FILE [extra claude args]`, for example
+`fable_relay /tmp/fable-prompt.md --tools "" --strict-mcp-config`.
+For a prompt-only review, `--tools ""` removes the built-in tools but not the MCP servers in your
+user config: on Claude Code 2.1.322 a `--tools ""` child still listed 33 MCP tools, including a
+memory store's delete and import tools. `--strict-mcp-config` without `--mcp-config` loads none.
 
-1. Build the prompt with RePrompter (Improve intent) first, even for a short review, and save it
-   to a file. The finished prompt must contain the word `ultrathink`, written plainly (not inside
-   quotes, brackets, a path or a command).
-2. Run `fable_relay PROMPT-FILE [extra claude args]`, for example
-   `fable_relay /tmp/fable-prompt.md --tools "" --strict-mcp-config --output-format json`.
-   For a prompt-only review, `--tools ""` removes the built-in tools but not the MCP servers in
-   your user config: on Claude Code 2.1.322 a `--tools ""` child still listed 33 MCP tools,
-   including a memory store's delete and import tools. `--strict-mcp-config` without
-   `--mcp-config` loads none, so the child had no tools at all. Your hooks still run.
+| Mode | Call | Effort | `ultrathink` | Deadline | Budget cap |
+|------|------|--------|--------------|----------|------------|
+| Council (default) | `fable_relay` | `high` | no | 600 s (`HEADLESS_RELAY_FABLE_TIMEOUT`) | $2 (`HEADLESS_RELAY_FABLE_BUDGET_USD`) |
+| Deep | `fable_relay_deep`, or `HEADLESS_RELAY_FABLE_EFFORT=max` | `max` | yes, first line | 1200 s (`HEADLESS_RELAY_FABLE_DEEP_TIMEOUT`) | $5 (`HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD`) |
 
-`fable_relay` uses `claude-fable-5-2` at `max` effort and puts `ultrathink` on the first line when
-the prompt does not already start with it. Why each part:
+**Why `high` for council use.** One benchmark on 2026-12-03 (Claude Code 2.1.325): a 7.4 KB
+RePrompter-shaped review prompt (a small module plus its design note) with six planted defects,
+two of them visible only across two places, sent unchanged to each setting with `--tools ""`, a
+900 s deadline and a $4 cap:
 
-- **`max` effort.** Fable 5.2 defaults to `medium`. `max` is the deepest level, and Claude Code
-  applies it to that session only. The `CLAUDE_CODE_EFFORT_LEVEL` environment variable outranks
-  `--effort`, so the helper sets both for the child process; a parent shell that exports a lower
-  level cannot quietly win. A `maxEffortLevel` setting or an organization cap still lowers `max`
-  to the cap; with `json` output the warning goes only to the debug log.
-- **`ultrathink`.** Claude Code recognizes the keyword anywhere in a prompt and adds an in-context
-  instruction for deeper reasoning on that turn. This also happens in print mode: on Claude Code
-  2.1.322 a `claude -p` prompt with the word gets an `ultrathink_effort` attachment in its session
-  transcript, and the same prompt without it does not. Typed in the interactive terminal, the
-  word can also raise the turn to `xhigh`; at `max` the level stays `max`.
-  `CLAUDE_CODE_DISABLE_ULTRATHINK` turns the keyword off. Other phrases such as "think hard" are
-  plain text.
-- **RePrompter.** The relay carries whatever prompt it gets; see
-  [references/reprompter-relay.md](references/reprompter-relay.md).
+| Setting | Wall time | Output tokens | Cost | Defects found | False positives | Served model |
+|---------|-----------|---------------|------|---------------|-----------------|--------------|
+| `high` | 57 s | 5,265 | $0.22 | 6 of 6 | 0 | `claude-fable-5-2` |
+| `xhigh` | 82 s | 8,335 | $0.39 | 6 of 6 | 0 | `claude-fable-5-2` |
+| `xhigh` + `ultrathink` | 207 s | 20,647 | $0.83 | 6 of 6 | 0 | `claude-fable-5-2` |
+| `max` + `ultrathink` | 239 s | 24,873 | $1.05 | 6 of 6 | 0 | `claude-fable-5-2` |
 
-Overrides: `HEADLESS_RELAY_FABLE_MODEL` and `HEADLESS_RELAY_FABLE_EFFORT`. The model override also
-takes any other Claude model with a `max` level, for example `claude-opus-5-5`, when a workflow wants
-an Opus lane at the same settings (RePrompter prompt, `max`, `ultrathink`).
-Fable 5.2 costs $8/$40 per Mtok and `max` spends more thinking tokens, so keep to occasional
-second opinions, as the compliance gate above says. Depending on the plan and seat tier, Fable can
-bill to usage credits instead of the plan's included limits (the `/model` picker then shows
-"Requires usage credits" on the Fable row). An interactive session asks before that; `claude -p`
-never asks and bills it, so check the picker before you run this lane in a loop or a batch. Read the served model from `modelUsage` in
-`--output-format json`. Fable 5.2 needs Claude Code 2.1.321 or later. A request that Fable's
-safety classifiers flag re-runs on another model (Opus 4.8 for cybersecurity, Opus 5 for
-biology), which security reviews can trigger; when `modelUsage` names that model, report it as
-the model that answered. The child still loads your global Claude Code hooks and settings, as any
-`claude -p` call does.
+Every setting found all six, so the default is the cheapest one with that recall that finished
+within ten minutes: `high`. `ultrathink` did not raise recall, so council mode leaves it out (it
+cost 2.2x the time and spend at `xhigh`). One prompt and one run per setting is a small sample
+that did not separate the settings; it does not show that `high` matches `max` on harder work.
+Earlier, in a five-model council on a 25 KB review prompt, the old `max` + `ultrathink` lane ran
+33 minutes, produced 216K output tokens and cost $9.73, while the other lanes finished in under
+6 minutes; that `max` answer did hold one valid finding the faster lanes missed.
+
+**When to use deep mode.** After the fast council, for a narrow follow-up: only the disputed or
+uncovered claims, with the evidence they need, under about 5 KB. Not for a whole-document
+review. `fable_relay_deep` warns on stderr when the prompt is larger.
+
+**Isolation.** Both modes add `--setting-sources ""` and `--safe-mode` (turn this off with
+`HEADLESS_RELAY_CLAUDE_ISOLATE=0`), so the child does not load CLAUDE.md files, settings such as
+`language`, hooks or auto-memory, and subscription OAuth still works. Verified on Claude Code
+2.1.325 with a throwaway project that had a CLAUDE.md, a `language` setting in
+`.claude/settings.local.json` and two hooks: a plain `claude -p` answered in that language,
+followed the CLAUDE.md and ran both hooks; `--setting-sources ""` stopped all three but kept the
+auto-memory directory; `--safe-mode` alone stopped CLAUDE.md, hooks and auto-memory but **still
+applied the `language` setting**; the two together stopped everything. Only project and local
+sources were tested; the user-level files (`~/.claude/CLAUDE.md`, `~/.claude/settings.json`) sit
+behind the same `user` source and were not changed for the test. So the prompt still pins the
+answer language and format (see [references/reprompter-relay.md](references/reprompter-relay.md)).
+Do not use `--bare` for this: it reads only `ANTHROPIC_API_KEY` or an `apiKeyHelper`, never
+OAuth, so it breaks subscription logins. Isolation also drops `env`, `apiKeyHelper` and model
+settings from your settings files; if your login depends on those, set
+`HEADLESS_RELAY_CLAUDE_ISOLATE=0`.
+
+**Effort and `ultrathink`.** Fable 5.2 defaults to `medium`. The `CLAUDE_CODE_EFFORT_LEVEL`
+environment variable outranks `--effort`, so the helper exports it for the child; a parent shell
+that exports another level cannot quietly win. A `maxEffortLevel` setting or an organization cap
+still lowers the level to the cap. Claude Code recognizes `ultrathink` anywhere in a prompt and
+adds an in-context instruction for deeper reasoning on that turn, in print mode too (2.1.322: an
+`ultrathink_effort` attachment in the session transcript). Deep mode puts it on the first line
+when the prompt does not already start with it. In council mode the helper adds nothing and
+warns when the prompt itself contains the word, because the keyword still deepens that turn.
+`HEADLESS_RELAY_FABLE_ULTRATHINK=1` adds it in council mode; `CLAUDE_CODE_DISABLE_ULTRATHINK`
+turns the keyword off.
+
+Overrides: `HEADLESS_RELAY_FABLE_MODEL` and `HEADLESS_RELAY_FABLE_EFFORT` (`low` to `max`; `max`
+selects deep mode). The model override also takes another Claude model, for example
+`claude-opus-5-5`, when a workflow wants an Opus lane with the same mechanics.
+Fable 5.2 costs $8/$40 per Mtok. Depending on the plan and seat tier, Fable can bill to usage
+credits instead of the plan's included limits (the `/model` picker then shows "Requires usage
+credits" on the Fable row). An interactive session asks before that; `claude -p` never asks and
+bills it, so check the picker before you run this lane in a loop or a batch. The accounting line
+names the served model from `modelUsage`. Fable 5.2 needs Claude Code 2.1.321 or later. A request
+that Fable's safety classifiers flag re-runs on another model (Opus 4.8 for cybersecurity, Opus 5
+for biology), which security reviews can trigger; when `modelUsage` names that model, report it
+as the model that answered.
 
 ```bash
+# fable_relay PROMPT-FILE [extra claude args]: Fable 5.2, council mode (high effort, bounded).
+# fable_relay_deep PROMPT-FILE [extra claude args]: deep mode (max effort + ultrathink), for narrow
+# follow-ups. Exit 124 = deadline, 4 = stopped on the budget cap, 3 = empty answer.
 fable_relay() (
-  # Fable 5.2 lane: max effort and the ultrathink keyword on every call.
-  # Usage: fable_relay PROMPT-FILE [extra claude args, e.g. --output-format json]
   f=${1:-}
   if [ -z "$f" ] || [ ! -f "$f" ]; then
     echo "fable_relay: usage: fable_relay PROMPT-FILE [claude args...]" >&2
     exit 2
   fi
   shift
+  case "${HEADLESS_RELAY_ROOT:-}" in /*) ;; *) echo "fable_relay: absolute HEADLESS_RELAY_ROOT required" >&2; exit 2;; esac
+  [ -f "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" ] || { echo "fable_relay: scripts/relay_run.py missing" >&2; exit 1; }
   m=${HEADLESS_RELAY_FABLE_MODEL:-claude-fable-5-2}
-  e=${HEADLESS_RELAY_FABLE_EFFORT:-max}
+  e=${HEADLESS_RELAY_FABLE_EFFORT:-high}
   p=$(cat "$f") || exit 2
-  case "$p" in
-    ultrathink|ultrathink[[:space:]]*) ;;
-    *) p="ultrathink
+  if [ "$e" = max ]; then
+    t=${HEADLESS_RELAY_FABLE_DEEP_TIMEOUT:-1200}
+    b=${HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD:-5}
+    [ "${#p}" -le 5120 ] || echo "fable_relay: deep mode is meant for narrow follow-ups under about 5 KB; this prompt has ${#p} characters" >&2
+  else
+    t=${HEADLESS_RELAY_FABLE_TIMEOUT:-600}
+    b=${HEADLESS_RELAY_FABLE_BUDGET_USD:-2}
+  fi
+  if [ "$e" = max ] || [ "${HEADLESS_RELAY_FABLE_ULTRATHINK:-0}" = 1 ]; then
+    case "$p" in
+      ultrathink|ultrathink[[:space:]]*) ;;
+      *) p="ultrathink
 $p" ;;
-  esac
-  CLAUDE_CODE_EFFORT_LEVEL=$e claude --model "$m" --effort "$e" -p "$p" "$@"
+    esac
+  else
+    case "$p" in
+      *ultrathink*) echo "fable_relay: the prompt contains 'ultrathink', which deepens this turn; drop it for council speed or use fable_relay_deep" >&2 ;;
+    esac
+  fi
+  iso=--isolate
+  if [ "${HEADLESS_RELAY_CLAUDE_ISOLATE:-1}" = 0 ]; then iso=; fi
+  CLAUDE_CODE_EFFORT_LEVEL=$e
+  export CLAUDE_CODE_EFFORT_LEVEL
+  exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --claude --deadline "$t" --budget "$b" $iso -- \
+    --model "$m" --effort "$e" -p "$p" "$@"
+)
+fable_relay_deep() (
+  HEADLESS_RELAY_FABLE_EFFORT=max
+  export HEADLESS_RELAY_FABLE_EFFORT
+  fable_relay "$@"
 )
 ```
 
@@ -913,6 +1012,69 @@ agy_answer() (
 ```
 
 
+### Bounded lanes: `lane_run` and `glm_answer`
+
+`agy_run` bounds the Gemini lane and `relay_run.py` bounds the Claude lanes. `lane_run` gives any
+other one-shot CLI the same treatment through `scripts/relay_run.py` (so it also needs
+`HEADLESS_RELAY_ROOT`): its own process group, a real deadline that kills the whole group and
+returns 124, and **exit 0 with blank output counts as a failure (3)**, because a lane that printed
+nothing has not answered. On another failure its stdout is not printed and its status is kept.
+`--stdin FILE` feeds a prompt file; otherwise stdin is `/dev/null` (which also keeps
+`codex exec` from waiting for more input). `HEADLESS_RELAY_RECEIPT` works here too.
+
+`glm_answer` is the GLM lane with one fallback. In a five-model council, `opencode run` 1.19.5
+with the prompt on stdin exited 0 after about 5.5 minutes with **empty output**, while
+`zcode --prompt` answered the same kind of prompt in about 5.8 minutes. So `glm_answer` tries
+OpenCode first and, when that attempt fails for any reason other than a signal (empty answer,
+deadline, nonzero exit, or no `opencode` binary), falls back once to the ZCode CLI.
+Each attempt gets `HEADLESS_RELAY_GLM_TIMEOUT` seconds (default 600), so the lane can take twice
+that. The fallback answers on the model ZCode serves (GLM-5.3 on ZCode CLI 0.16.9, see the
+model notes), and the helper says so on stderr: record that lane as GLM via ZCode.
+
+```bash
+# lane_run SECS [--stdin FILE] CMD [ARGS...]: one lane with a real deadline (124, whole process
+# group killed). Exit 0 with blank output is a failure (3); other failures keep their status.
+lane_run() (
+  case "${HEADLESS_RELAY_ROOT:-}" in /*) ;; *) echo "lane_run: absolute HEADLESS_RELAY_ROOT required" >&2; exit 2;; esac
+  [ -f "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" ] || { echo "lane_run: scripts/relay_run.py missing" >&2; exit 1; }
+  t=${1:-}
+  [ "$#" -gt 0 ] && shift
+  if [ "${1:-}" = --stdin ]; then
+    s=${2:-}
+    [ "$#" -ge 2 ] && shift 2
+    exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --deadline "$t" --stdin "$s" -- "$@"
+  fi
+  exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --deadline "$t" -- "$@"
+)
+# glm_answer PROMPT-FILE: GLM-5.4 through OpenCode, then ONE fallback to zcode --prompt when that
+# attempt fails or answers empty. HEADLESS_RELAY_GLM_TIMEOUT seconds per attempt (default 600).
+glm_answer() (
+  f=${1:-}
+  if [ -z "$f" ] || [ ! -f "$f" ]; then
+    echo "glm_answer: usage: glm_answer PROMPT-FILE" >&2
+    exit 2
+  fi
+  t=${HEADLESS_RELAY_GLM_TIMEOUT:-600}
+  rc=127
+  if command -v opencode >/dev/null 2>&1; then
+    lane_run "$t" --stdin "$f" opencode run -m "${HEADLESS_RELAY_GLM_MODEL:-zai-coding-plan/glm-5.4}" --variant max && exit 0
+    rc=$?
+    case $rc in
+      129|13[0-9]|14[0-3]) exit "$rc" ;;  # interrupted by a signal: no fallback
+    esac
+    echo "glm_answer: opencode failed (status $rc)" >&2
+  else
+    echo "glm_answer: opencode not found" >&2
+  fi
+  if ! command -v zcode >/dev/null 2>&1; then
+    echo "glm_answer: zcode not found either; GLM lane unavailable" >&2
+    exit "$rc"
+  fi
+  echo "glm_answer: falling back once to zcode --prompt (it answers on the model ZCode serves)" >&2
+  lane_run "$t" zcode --prompt "$(cat "$f")"
+)
+```
+
 ```bash
 # GPT (Codex) — default sandbox is read-only, no network
 codex exec "your question here"
@@ -1035,25 +1197,39 @@ requested lanes:
 
 ```bash
 KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
-codex exec < /tmp/handoff.md > /tmp/ans-gpt.md 2>/dev/null &
-cat /tmp/handoff.md | opencode run -m "zai-coding-plan/glm-5.4" --variant max > /tmp/ans-glm.md 2>/dev/null &
+# Define lane_run, glm_answer, fable_relay, kimi_relay_file, grok_relay, agy_run and AGY_RO first.
+# Slowest lanes first: GLM and Fable take minutes, Codex well under one.
+glm_answer /tmp/handoff.md > /tmp/ans-glm.md 2>/tmp/ans-glm.err &
+glm_pid=$!
+(export HEADLESS_RELAY_RECEIPT=/tmp/ans-fable.json; fable_relay /tmp/handoff.md --tools "" --strict-mcp-config) > /tmp/ans-fable.md 2>/tmp/ans-fable.err &
+fable_pid=$!
+lane_run 600 --stdin /tmp/handoff.md codex exec > /tmp/ans-gpt.md 2>/tmp/ans-gpt.err &
+gpt_pid=$!
 # Kimi: opt-in only, bounded file/deadline; preserve diagnostics and exact status.
 kimi_relay_file "/tmp/handoff.md" "$KIMI_MODEL" > /tmp/ans-kimi.md 2>/tmp/ans-kimi.err &
 kimi_pid=$!
 # Grok lane — grok_relay runs with empty HOME + clean temp GROK_HOME (no config leak) + tools denied:
-grok_relay "$(cat /tmp/handoff.md)" > /tmp/ans-grok.md 2>/dev/null &
+grok_relay "$(cat /tmp/handoff.md)" > /tmp/ans-grok.md 2>/tmp/ans-grok.err &
+grok_pid=$!
 if wait "$kimi_pid"; then kimi_status=0; else kimi_status=$?; fi
+if [ "$kimi_status" -eq 0 ] && [ ! -s /tmp/ans-kimi.md ]; then kimi_status=3; fi
 printf '%s\n' "$kimi_status" > /tmp/ans-kimi.status
+# One status file per lane. Exit 0 with no answer is a failure (3) for every lane.
+for lane in glm:$glm_pid fable:$fable_pid gpt:$gpt_pid grok:$grok_pid; do
+  if wait "${lane#*:}"; then s=0; else s=$?; fi
+  if [ "$s" -eq 0 ] && [ ! -s "/tmp/ans-${lane%%:*}.md" ]; then s=3; fi
+  printf '%s\n' "$s" > "/tmp/ans-${lane%%:*}.status"
+done
 wait
 # Gemini runs SEQUENTIALLY, AFTER the burst — agy 1.1.0 wedges inside a 3+ CLI burst (see below):
 # agy 1.3.x exits 0 with EMPTY output when it denied a tool, so an empty answer is a failure (3):
-if agy_run 300 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Hydrogen (High)" --settings "$AGY_RO" > /tmp/ans-gemini.md 2>/tmp/ans-gemini.err; then gemini_status=0; else gemini_status=$?; fi
+if agy_run 600 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Hydrogen (High)" --settings "$AGY_RO" > /tmp/ans-gemini.md 2>/tmp/ans-gemini.err; then gemini_status=0; else gemini_status=$?; fi
 if [ "$gemini_status" -eq 0 ] && [ ! -s /tmp/ans-gemini.md ]; then gemini_status=3; fi
 printf '%s\n' "$gemini_status" > /tmp/ans-gemini.status
 ```
 
-On a machine with ZCode instead of OpenCode, swap the GLM lane:
-`zcode --prompt "$(cat /tmp/handoff.md)" > /tmp/ans-glm.md 2>/dev/null &`
+`glm_answer` covers a machine with ZCode instead of OpenCode: without an `opencode` binary it
+goes straight to `zcode --prompt`.
 
 Gemini caution: run the `agy` lane SEQUENTIALLY (before the burst or after it finishes), not
 inside it — agy 1.1.0 reliably wedges when started alongside 3+ other concurrent model CLIs
@@ -1062,12 +1238,21 @@ the Antigravity section of [references/cli-reference.md](references/cli-referenc
 That warning is the multi-CLI burst. It does not cover agy-only lanes for independent jobs
 (the subsection below).
 
-Before synthesis, read `/tmp/ans-kimi.status`: a nonzero status (including timeout 124 or input
-rejection 2) means the Kimi lane failed, even if it emitted partial text. Do not promote that
-artifact as a successful answer; keep its bounded diagnostic/status and successful siblings.
-The bare `wait` above joins remaining siblings, not a Kimi success check. Read
-`/tmp/ans-gemini.status` the same way: 124 is the `agy_run` deadline, 3 an empty answer (a denied
-tool; `/tmp/ans-gemini.err` says which), and either one means the Gemini lane failed.
+Before synthesis, read every `/tmp/ans-<lane>.status`. A nonzero status means that lane failed,
+even if it emitted partial text: do not promote that artifact as an answer, keep its bounded
+diagnostic and status, and keep the successful siblings. The statuses: 124 is a deadline (the
+helper killed the lane's process group), 3 an empty answer (exit 0 with no text, for example
+OpenCode's empty exit or a Gemini tool denial; the `.err` file says which), 2 input rejected,
+4 Fable stopped on its budget cap (the text printed is the full answer of a tools-off turn, so
+it can be used, but report the overspend), 128+N a signal. The bare `wait` joins remaining
+siblings; it is not a success check.
+
+Report a timed-out lane as **no answer**, with its deadline and its cost. For the Claude/Fable
+lanes the cost comes from the `HEADLESS_RELAY_RECEIPT` file (or the accounting line in `.err`):
+a finished run reports `cost_usd`; a run killed at the deadline has no result event, so report
+"cost not reported" with the receipt's thinking-token estimate, because the tokens generated
+before the kill can still be billed. Per-lane deadlines and the start order are in
+[references/party-mode.md](references/party-mode.md).
 
 Then read the successful answer files and present a merged view: shared findings first, then each model's
 unique points, then contradictions to resolve. A finding cited with a specific file:line by one
@@ -1460,7 +1645,7 @@ harness is the orchestrator. Two ways to hand off to Claude, and they are NOT in
 |--------|-------------|
 | Native subagent (`model: "inherit"` only when the parent already runs the desired variant) | In-session, no subprocess, result returns straight to the orchestrator. When switching variants, select a supported explicit full model id instead of assuming an alias picks that variant. |
 | `claude_relay -p …` | When Claude must run truly parallel alongside the codex/opencode/grok subprocesses in one shell burst, or you need a clean JSON transcript with its own session id. Native model selection unless explicitly overridden. |
-| `fable_relay PROMPT-FILE …` | Every handoff to Claude Fable 5.2: RePrompter-built prompt, `max` effort, `ultrathink` (see the Fable 5.2 lane section). |
+| `fable_relay PROMPT-FILE …` / `fable_relay_deep PROMPT-FILE …` | Every handoff to Claude Fable 5.2: RePrompter-built prompt. Council mode (`high`, 600 s, $2 cap) by default; deep mode (`max` + `ultrathink`) only for a narrow follow-up (see the Fable 5.2 lane section). |
 
 Native selection is version- and policy-dependent, not a guarantee of the served model.
 The [current subagent docs](https://code.claude.com/docs/en/sub-agents) accept aliases, full model

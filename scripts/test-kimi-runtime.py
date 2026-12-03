@@ -252,6 +252,9 @@ sys.exit(module.main())
         rewritten = block.replace('/tmp/', str(self.base) + '/')
         stubs = '''codex() { :; }
 opencode() { :; }
+lane_run() { printf 'answer'; }
+glm_answer() { printf 'answer'; }
+fable_relay() { printf 'answer'; }
 grok_relay() { :; }
 agy() { :; }
 agy_run() { :; }
