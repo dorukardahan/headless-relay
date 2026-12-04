@@ -16,7 +16,7 @@ model id touches one place.
 
 | Alias | Provider family | Headless entry point (example) |
 |-------|-----------------|--------------------------------|
-| `codex` | OpenAI | `codex exec -s read-only --skip-git-repo-check -m <codex-model> </dev/null` |
+| `codex` | OpenAI | `codex exec -s read-only --skip-git-repo-check -m <codex-model> -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" </dev/null` |
 | `claude` | Anthropic | `claude -p --model <claude-model> --permission-mode plan --output-format json </dev/null` |
 | `glm` | Zhipu | a Claude-Code-style custom lane registered as `glm-custom`, see below |
 | `gemini` | Google | `agy_answer 300 -p "<prompt>" --model <agy-model> </dev/null` (adds the `AGY_RO` read-only rules; bare `agy -p` on agy 1.5.x can edit files), always solo |

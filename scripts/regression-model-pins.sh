@@ -160,6 +160,47 @@ for f in README.md SKILL.md references/cli-reference.md; do
   ' "$ROOT/$f" || fail=1
 done
 
+# GPT answer recipes set the reasoning effort explicitly: without it, a user with no
+# model_reasoning_effort in config.toml gets the model default (low for GPT-6.2 on codex-cli 0.167.2).
+GPT_EFFORT='model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"'
+for want in \
+  "SKILL.md|codex exec -c $GPT_EFFORT \"your question here\"" \
+  "SKILL.md|codex exec -c $GPT_EFFORT < /tmp/handoff.md" \
+  "SKILL.md|lane_run 600 --stdin /tmp/handoff.md codex exec -c $GPT_EFFORT >" \
+  "references/party-mode.md|lane_run 600 --stdin brief codex exec -c $GPT_EFFORT" \
+  "references/role-routing.md|-c $GPT_EFFORT </dev/null" \
+  "SKILL.md|-c approval_policy=\"never\" -c $GPT_EFFORT" \
+  "SKILL.md|codex exec review -c $GPT_EFFORT --uncommitted"; do
+  f=${want%%|*}; s=${want#*|}
+  grep -qF -- "$s" "$ROOT/$f" || {
+    echo "FAIL: $f lost the explicit GPT effort in: $s"
+    fail=1
+  }
+done
+for f in SKILL.md references/cli-reference.md references/party-mode.md; do
+  # Any code line that starts an answer-only `codex exec` must carry model_reasoning_effort.
+  # Agentic edit runs (--sandbox workspace-write) and resume are not answer recipes; a
+  # multi-line call carries the flag on a continuation line, so look ahead two lines.
+  awk -v F="$f" '
+    { line[NR] = $0 }
+    END {
+      for (n = 1; n <= NR; n++) {
+        l = line[n]
+        if (l !~ /^[[:space:]]*(codex exec|lane_run [0-9]+ .*codex exec)|\| codex exec /) continue
+        if (l ~ /codex exec (resume|--sandbox)/) continue
+        call = l
+        k = n
+        while (call ~ /\\$/ && k < n + 3) { k++; call = call " " line[k] }
+        if (call !~ /model_reasoning_effort/) {
+          printf "FAIL: %s:%d codex answer recipe without an explicit model_reasoning_effort\n", F, n
+          rc = 1
+        }
+      }
+      exit rc
+    }
+  ' "$ROOT/$f" || fail=1
+done
+
 if [ "$fail" -eq 0 ]; then
   echo "OK: model-pin docs do not teach \`codex models\` as a catalog; print-model-catalog.sh is linked."
 fi

@@ -2,7 +2,7 @@
 name: headless-relay
 description: Headless handoff guide for running other AI models from inside an agent session (any Agent Skills runtime - Claude Code, Codex, Grok Build, Cursor, OpenClaw, Hermes). Covers GPT (codex exec), GLM (opencode run or zcode --prompt), Kimi K3 (native kimi -p), Grok (grok -p), Gemini (Antigravity agy -p), and Claude (claude -p or a subagent) - inline vs file prompts, parallel multi-model consensus, Party/Council Mode across every safely available built-in and custom lane, JSON output, session resume, image/video generation, video understanding (watching a clip), provider-terms compliance. Use for "ask codex", "ask GLM", "ask Kimi", "ask grok", "ask gemini", "ask Claude", "ask Fable", "second opinion", "cross-model review", "consensus", "party mode", "council mode", "ask everyone", "run all available models", "her şeyi dene", "hepsine sor", "compare models", "generate an image", "watch this video", "run headless", "ask another model".
 license: MIT. Complete terms in LICENSE.txt
-metadata: {"version": "3.4.0"}
+metadata: {"version": "3.5.0"}
 ---
 
 # headless-relay
@@ -688,83 +688,333 @@ argument; it deliberately overrides native selection. Model ids are opaque strin
 The printable `[1m]` suffix is a model variant, not ANSI bold. ANSI control sequences start with
 an ESC byte; never remove printable bracket suffixes from a model id.
 
+Every Claude and Fable call runs under `scripts/relay_run.py`, so keep the whole skill directory
+installed and set `HEADLESS_RELAY_ROOT` to its absolute path, as for the Kimi lane. The runner:
+
+- **Deadline.** The call gets a real deadline (`HEADLESS_RELAY_CLAUDE_TIMEOUT`, default 600 s).
+  Claude leads its own process group; at the deadline, or on INT/TERM/HUP, the whole group gets
+  TERM, then KILL, before the leader is reaped (the `kimi_relay.py` pattern). A deadline returns
+  124 and prints no answer; a signal returns 128+N.
+- **Budget cap, by billing.** Claude Code "computes the dollar figure locally from token counts
+  at list price" ([costs](https://code.claude.com/docs/en/costs), "Using the `/usage` command"),
+  and `--max-budget-usd` is checked against that estimate: on 2.1.325 a subscription run stopped
+  on a $0.0012 cap. On a subscription the figure is not a bill: "Claude Pro, Max, and Ultra
+  subscribers have usage included in their subscription, so the session cost figure isn't
+  relevant for billing purposes" (same page). So:
+  - **Subscription login: no default cap.** A dollar cap would only stop useful runs early.
+  - **Metered credentials: a default cap** (Claude $5, Fable council $2, Fable deep $5). The
+    runner treats the child as metered when any of these is set (presence only; values are never
+    read): `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`,
+    `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`. They rank above a subscription login in
+    Claude Code's [authentication precedence](https://code.claude.com/docs/en/authentication#authentication-precedence),
+    and for the API key "In non-interactive mode (`-p`), the key is always used when present."
+    An `apiKeyHelper` lives in settings files, which the runner does not read: set
+    `HEADLESS_RELAY_CLAUDE_BILLING=api` for it (`subscription` forces the other way). When a run
+    without a cap reports a credential source other than `none` in its `init` event, the runner
+    warns on stderr.
+  - **An explicit value always wins.** `HEADLESS_RELAY_CLAUDE_BUDGET_USD`,
+    `HEADLESS_RELAY_FABLE_BUDGET_USD` and `HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD` apply in both
+    cases; `0` or `none` means no cap. A `--max-budget-usd` the caller passes also wins.
+
+  Claude Code checks the cap **after each model turn**: a multi-turn agentic run stops between
+  turns, but a tools-off relay is one turn, so it finishes, overshoots the cap and only then
+  reports `error_max_budget_usd` (and `--output-format json` returns an empty `result`). Verified
+  on Claude Code 2.1.325: a $0.0012 cap ended at an estimated $0.0056 with no text in the JSON
+  result. The runner then prints the last assistant text from the stream, says on stderr that the
+  run **stopped on the budget cap**, and returns 4. For a tools-off call that text is the whole
+  answer; with tools it can be an intermediate turn. The deadline is the real bound for a one-turn
+  relay.
+- **Progress.** It runs Claude with `--output-format stream-json --verbose` and prints a
+  heartbeat on stderr every `HEADLESS_RELAY_HEARTBEAT` seconds (default 30, `0` = off): seconds
+  elapsed, Claude's running thinking-token estimate (the `system`/`thinking_tokens` events),
+  answer characters so far, and seconds since the last event. A growing thinking count is a
+  lane that is thinking; no event for minutes is a lane that is stuck.
+- **Output.** It prints what the caller asked for with `--output-format`: the final text by
+  default, the final `result` object for `json` (the same object `--output-format json`
+  prints), or every event for `stream-json`. Exit 0 with an empty answer is a failure (3).
+- **Accounting.** After every run one stderr line gives the served model (from `modelUsage`,
+  with its output tokens), duration, output tokens, `est_cost_usd=… (list-price estimate; plan
+  usage on a subscription unless usage credits apply)` from `total_cost_usd`, and why the run
+  stopped. Set `HEADLESS_RELAY_RECEIPT=/path/file.json` to also get those fields as JSON. A run
+  killed at the deadline has no result event, so the CLI reports no estimate for it; the receipt
+  keeps the thinking estimate and streamed characters.
+- **stdin** is `/dev/null`, so a headless call never waits on an open pipe; put context in the
+  prompt (command substitution of a file, as in the examples).
+- **Endpoint.** The child inherits the caller's environment, including `ANTHROPIC_BASE_URL` and
+  any token, and isolation does not change that (it drops settings files, not environment
+  variables). A Claude Code profile that points at another provider exports these to every shell
+  it starts. When `ANTHROPIC_BASE_URL` is set and its host is not `api.anthropic.com`, the runner
+  prints one stderr warning naming the host (only the host: a URL can carry credentials) and adds
+  `via=<host>` to the accounting line and `base_url_host` to the receipt. One run against a real
+  gateway (2026-12-04, Claude Code 2.1.335, macOS, `fable_relay` through Z.ai's
+  Anthropic-compatible endpoint): the warning named only `api.z.ai`, and the accounting line
+  showed `via=api.z.ai`.
+  **`served=` cannot prove the provider:** it lists the model ids in Claude Code's `modelUsage`,
+  which echo the requested id. Checked on macOS, Claude Code 2.1.335: `claude -p --model
+  claude-fable-5-2` with `ANTHROPIC_BASE_URL` set to an Anthropic-compatible third-party
+  endpoint (Z.ai's) was answered by that endpoint, and the answer said it was GLM, while
+  `modelUsage` listed `claude-fable-5-2`. **The model's own answer is no proof either:** in the
+  2026-12-04 run behind a third-party endpoint the answer claimed to be Claude Fable 5.2, trained
+  by Anthropic. Only the host (the warning, `via=`, `base_url_host`) shows where the request
+  went. Set `HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC=1` to refuse such a run instead (exit 2,
+  nothing started; one run on 2026-12-04, Claude Code 2.1.335, macOS, with a URL carrying
+  `user:password@` and `?token=`: exit 2 before any model call, and only the host was printed,
+  also by the warning without the refusal). Refusal is opt-in because LLM gateways, corporate
+  proxies and audit relays set `ANTHROPIC_BASE_URL` legitimately; a default refusal would break
+  those setups, while the warning makes the case visible. A council that labels a lane "Fable"
+  should set it, or unset `ANTHROPIC_BASE_URL` for that lane.
+
+**Effort.** With native model selection `claude_relay` sends no effort, so Claude's own settings
+decide. With an Opus `HEADLESS_RELAY_CLAUDE_MODEL` (an id containing `opus`) it sends `xhigh`:
+on the Artificial Analysis index Opus 5.5 scores 6 points above `high` at `xhigh`, and `max` adds
+1 point for about six times the time (see "Effort per lane" below). `HEADLESS_RELAY_CLAUDE_EFFORT`
+always wins, also with native selection; an `--effort` the caller passes on that call wins over
+both. `CLAUDE_CODE_EFFORT_LEVEL` outranks `--effort`, so when the helper picks an effort it also
+exports that level, and when the caller passes `--effort` the helper unsets the variable for
+that call; a parent shell's exported value therefore wins only when neither the helper nor the
+caller chose a level (native selection with no override).
+
 ```bash
-claude_relay() {
+# claude_relay: every generic Claude call. Native model selection unless HEADLESS_RELAY_CLAUDE_MODEL
+# is set; an Opus override defaults to xhigh effort (HEADLESS_RELAY_CLAUDE_EFFORT wins). Bounded:
+# HEADLESS_RELAY_CLAUDE_TIMEOUT (s, default 600). Budget: no default cap on a subscription login,
+# $5 with metered credentials; HEADLESS_RELAY_CLAUDE_BUDGET_USD always applies (0/none = off).
+# Exit 124 = deadline, 4 = stopped on the budget cap, 3 = empty answer.
+claude_relay() (
+  case "${HEADLESS_RELAY_ROOT:-}" in /*) ;; *) echo "claude_relay: absolute HEADLESS_RELAY_ROOT required" >&2; exit 2;; esac
+  [ -f "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" ] || { echo "claude_relay: scripts/relay_run.py missing" >&2; exit 1; }
+  e=${HEADLESS_RELAY_CLAUDE_EFFORT:-}
   if [ -n "${HEADLESS_RELAY_CLAUDE_MODEL:-}" ]; then
-    claude "$@" --model "$HEADLESS_RELAY_CLAUDE_MODEL"
-  else
-    claude "$@"
+    set -- "$@" --model "$HEADLESS_RELAY_CLAUDE_MODEL"
+    if [ -z "$e" ]; then
+      case "$HEADLESS_RELAY_CLAUDE_MODEL" in *opus*) e=xhigh ;; esac
+    fi
   fi
-}
+  for a in "$@"; do
+    case "$a" in
+      # the caller's own --effort wins: drop the helper's level and a parent shell's
+      # CLAUDE_CODE_EFFORT_LEVEL, which would otherwise outrank the flag
+      --effort|--effort=*) e=; unset CLAUDE_CODE_EFFORT_LEVEL ;;
+    esac
+  done
+  if [ -n "$e" ]; then
+    set -- "$@" --effort "$e"
+    CLAUDE_CODE_EFFORT_LEVEL=$e
+    export CLAUDE_CODE_EFFORT_LEVEL
+  fi
+  bo=--default-budget bv=5
+  if [ -n "${HEADLESS_RELAY_CLAUDE_BUDGET_USD:-}" ]; then bo=--budget bv=$HEADLESS_RELAY_CLAUDE_BUDGET_USD; fi
+  exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --claude \
+    --deadline "${HEADLESS_RELAY_CLAUDE_TIMEOUT:-600}" "$bo" "$bv" -- "$@"
+)
 ```
 
-### Fable 5.2 lane: RePrompter first, max effort, `ultrathink`
+### Fable 5.2 lane: council mode by default, deep mode on request
 
-Every relay to Claude Fable 5.2 goes through `fable_relay`, never through a bare `claude_relay` call:
+Every relay to Claude Fable 5.2 goes through `fable_relay` (council mode) or `fable_relay_deep`
+(deep mode), never through a bare `claude_relay` call. Build the prompt with RePrompter first and
+save it to a file ([references/reprompter-relay.md](references/reprompter-relay.md)), then run
+`fable_relay PROMPT-FILE [extra claude args]`, for example
+`fable_relay /tmp/fable-prompt.md --tools "" --strict-mcp-config`.
+For a prompt-only review, `--tools ""` removes the built-in tools but not the MCP servers in your
+user config: on Claude Code 2.1.322 a `--tools ""` child still listed 33 MCP tools, including a
+memory store's delete and import tools. `--strict-mcp-config` without `--mcp-config` loads none.
 
-1. Build the prompt with RePrompter (Improve intent) first, even for a short review, and save it
-   to a file. The finished prompt must contain the word `ultrathink`, written plainly (not inside
-   quotes, brackets, a path or a command).
-2. Run `fable_relay PROMPT-FILE [extra claude args]`, for example
-   `fable_relay /tmp/fable-prompt.md --tools "" --strict-mcp-config --output-format json`.
-   For a prompt-only review, `--tools ""` removes the built-in tools but not the MCP servers in
-   your user config: on Claude Code 2.1.322 a `--tools ""` child still listed 33 MCP tools,
-   including a memory store's delete and import tools. `--strict-mcp-config` without
-   `--mcp-config` loads none, so the child had no tools at all. Your hooks still run.
+| Mode | Call | Effort | `ultrathink` | Deadline | Budget cap |
+|------|------|--------|--------------|----------|------------|
+| Council (default) | `fable_relay` | `high` (`xhigh` for an Opus model) | no | 600 s (`HEADLESS_RELAY_FABLE_TIMEOUT`) | none on a subscription login; $2 with metered credentials; `HEADLESS_RELAY_FABLE_BUDGET_USD` always applies |
+| Deep | `fable_relay_deep`, or `HEADLESS_RELAY_FABLE_EFFORT=max` | `max` | yes, first line | 1200 s (`HEADLESS_RELAY_FABLE_DEEP_TIMEOUT`) | none on a subscription login; $5 with metered credentials; `HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD` always applies |
 
-`fable_relay` uses `claude-fable-5-2` at `max` effort and puts `ultrathink` on the first line when
-the prompt does not already start with it. Why each part:
+For a long council prompt where the extra depth is worth about 2.5x the time,
+`HEADLESS_RELAY_FABLE_EFFORT=xhigh fable_relay …` is the opt-in; it keeps council mode's deadline,
+cap and no-`ultrathink` rule.
 
-- **`max` effort.** Fable 5.2 defaults to `medium`. `max` is the deepest level, and Claude Code
-  applies it to that session only. The `CLAUDE_CODE_EFFORT_LEVEL` environment variable outranks
-  `--effort`, so the helper sets both for the child process; a parent shell that exports a lower
-  level cannot quietly win. A `maxEffortLevel` setting or an organization cap still lowers `max`
-  to the cap; with `json` output the warning goes only to the debug log.
-- **`ultrathink`.** Claude Code recognizes the keyword anywhere in a prompt and adds an in-context
-  instruction for deeper reasoning on that turn. This also happens in print mode: on Claude Code
-  2.1.322 a `claude -p` prompt with the word gets an `ultrathink_effort` attachment in its session
-  transcript, and the same prompt without it does not. Typed in the interactive terminal, the
-  word can also raise the turn to `xhigh`; at `max` the level stays `max`.
-  `CLAUDE_CODE_DISABLE_ULTRATHINK` turns the keyword off. Other phrases such as "think hard" are
-  plain text.
-- **RePrompter.** The relay carries whatever prompt it gets; see
-  [references/reprompter-relay.md](references/reprompter-relay.md).
+**Why `high` for council use.** Three sources agree that `high` keeps the findings at a fraction
+of the time.
 
-Overrides: `HEADLESS_RELAY_FABLE_MODEL` and `HEADLESS_RELAY_FABLE_EFFORT`. The model override also
-takes any other Claude model with a `max` level, for example `claude-opus-5-5`, when a workflow wants
-an Opus lane at the same settings (RePrompter prompt, `max`, `ultrathink`).
-Fable 5.2 costs $8/$40 per Mtok and `max` spends more thinking tokens, so keep to occasional
-second opinions, as the compliance gate above says. Depending on the plan and seat tier, Fable can
-bill to usage credits instead of the plan's included limits (the `/model` picker then shows
-"Requires usage credits" on the Fable row). An interactive session asks before that; `claude -p`
-never asks and bills it, so check the picker before you run this lane in a loop or a batch. Read the served model from `modelUsage` in
-`--output-format json`. Fable 5.2 needs Claude Code 2.1.321 or later. A request that Fable's
-safety classifiers flag re-runs on another model (Opus 4.8 for cybersecurity, Opus 5 for
-biology), which security reviews can trigger; when `modelUsage` names that model, report it as
-the model that answered. The child still loads your global Claude Code hooks and settings, as any
-`claude -p` call does.
+1. One benchmark on 2026-12-03 (Claude Code 2.1.325): a 7.4 KB RePrompter-shaped review prompt (a
+   small module plus its design note) with six planted defects, two of them visible only across
+   two places, sent unchanged to each setting with `--tools ""`, a 900 s deadline and a $4 cap
+   (costs are Claude Code's list-price estimates):
+
+   | Setting | Wall time | Output tokens | Est. cost | Defects found | False positives | Served model |
+   |---------|-----------|---------------|-----------|---------------|-----------------|--------------|
+   | `high` | 57 s | 5,265 | $0.22 | 6 of 6 | 0 | `claude-fable-5-2` |
+   | `xhigh` | 82 s | 8,335 | $0.39 | 6 of 6 | 0 | `claude-fable-5-2` |
+   | `xhigh` + `ultrathink` | 207 s | 20,647 | $0.83 | 6 of 6 | 0 | `claude-fable-5-2` |
+   | `max` + `ultrathink` | 239 s | 24,873 | $1.05 | 6 of 6 | 0 | `claude-fable-5-2` |
+
+   Every setting found all six, so the default is the cheapest one with that recall that
+   finished within ten minutes: `high`. `ultrathink` did not raise recall, so council mode leaves
+   it out (it cost 2.2x the time and spend at `xhigh`).
+2. Two real 11-12 KB code-review prompts, `high` against `xhigh` on the same prompt, one run each:
+   `high` took 119 s and 97 s with about 12K and 11K output tokens; `xhigh` took 543 s and 386 s
+   (about 62K output tokens on the first). Both found the same key findings; `high` missed only
+   minor items.
+3. Artificial Analysis Intelligence Index v5 for Claude Fable 5.2 (free endpoint
+   `GET https://artificialanalysis.ai/api/v2/language/models/free`, read 2026-12-03; the legacy
+   `/api/v2/data/*` endpoints return 410 since 2026-11-04). Cost is per task at list price:
+
+   | Effort | Intelligence | Engineering | Cost per task | Median end-to-end response |
+   |--------|--------------|-------------|---------------|----------------------------|
+   | `low` | 54 | 62 | $3.10 | 9.9 s |
+   | `medium` | 56 | 65 | $3.80 | 16.1 s |
+   | `high` | 62 | 70 | $9.08 | 40.0 s |
+   | `xhigh` | 62 | 70 | $14.83 | 94.0 s |
+   | `max` | 65 | 73 | $26.54 | 224.6 s |
+
+   `xhigh` scores the same as `high` at 1.6x the cost and 2.4x the time; `max` adds 3 points.
+
+These are small samples; they do not show that `high` matches `max` on the hardest work. Earlier,
+in a five-model council on a 25 KB review prompt, the old `max` + `ultrathink` lane ran 33
+minutes, produced 216K output tokens and an estimated $9.73, while the other lanes finished in
+under 6 minutes; that `max` answer did hold one valid finding the faster lanes missed.
+
+**When to use deep mode.** After the fast council, for a narrow follow-up: only the disputed or
+uncovered claims, with the evidence they need, under about 5 KB. Not for a whole-document
+review. `fable_relay_deep` warns on stderr when the prompt is larger.
+
+**Isolation.** Both modes add `--setting-sources ""` and `--safe-mode` (turn this off with
+`HEADLESS_RELAY_CLAUDE_ISOLATE=0`), so the child does not load CLAUDE.md files, settings such as
+`language`, hooks or auto-memory, and subscription OAuth still works. Verified on Claude Code
+2.1.325 (Linux) with a throwaway project that had a CLAUDE.md, a `language` setting in
+`.claude/settings.local.json` and two hooks: a plain `claude -p` answered in that language,
+followed the CLAUDE.md and ran both hooks; `--setting-sources ""` stopped all three but kept the
+auto-memory directory; `--safe-mode` alone stopped CLAUDE.md, hooks and auto-memory but **still
+applied the `language` setting**; the two together stopped everything. Re-checked on macOS with
+Claude Code 2.1.335 against the **user-level** source: with a `language` key in the active
+config directory's `settings.json`, `fable_relay` (isolated) answered an English prompt in
+English, and the same run with `HEADLESS_RELAY_CLAUDE_ISOLATE=0` answered in that language. That
+user-level key, not a CLAUDE.md, is what made an earlier council lane answer in another
+language. The prompt still pins the answer language and format (see
+[references/reprompter-relay.md](references/reprompter-relay.md)).
+Do not use `--bare` for this: it reads only `ANTHROPIC_API_KEY` or an `apiKeyHelper`, never
+OAuth, so it breaks subscription logins. Isolation also drops `env`, `apiKeyHelper` and model
+settings from your settings files; if your login depends on those, set
+`HEADLESS_RELAY_CLAUDE_ISOLATE=0`.
+
+**Effort and `ultrathink`.** Fable 5.2 defaults to `medium`. The helper's default is
+model-aware: `high` for Fable, `xhigh` when `HEADLESS_RELAY_FABLE_MODEL` is an Opus id (an id
+containing `opus`, for example `claude-opus-5-5`); `HEADLESS_RELAY_FABLE_EFFORT` always wins. The
+`CLAUDE_CODE_EFFORT_LEVEL` environment variable outranks `--effort`, so the helper exports it for
+the child; a parent shell that exports another level cannot quietly win. A `maxEffortLevel`
+setting or an organization cap still lowers the level to the cap. Claude Code recognizes
+`ultrathink` anywhere in a prompt and adds an in-context instruction for deeper reasoning on that
+turn, in print mode too (2.1.322: an `ultrathink_effort` attachment in the session transcript).
+Deep mode puts it on the first line when the prompt does not already start with it. In council
+mode the helper adds nothing and warns when the prompt itself contains the word, because the
+keyword still deepens that turn. `HEADLESS_RELAY_FABLE_ULTRATHINK=1` adds it in council mode;
+`CLAUDE_CODE_DISABLE_ULTRATHINK` turns the keyword off.
+
+**Fable and usage credits.** "Depending on your plan and seat tier, Fable usage can bill to usage
+credits instead of drawing on your plan's included limits. When it does, the /model picker shows
+'Requires usage credits' on the Fable row"
+([model-config](https://code.claude.com/docs/en/model-config), "Fable and usage credits").
+Interactive sessions can show a consent prompt first, but "In non-interactive mode with the `-p`
+flag … Claude Code never asks for consent. When a Fable request there would bill to usage
+credits, Claude Code bills it without asking" (same section). **If your `/model` picker shows
+"Requires usage credits" on the Fable row, set `HEADLESS_RELAY_FABLE_BUDGET_USD` (and
+`HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD`)**: on a subscription login the helper adds no cap by
+itself. Fable 5.2 lists at $8/$40 per Mtok.
+
+Overrides: `HEADLESS_RELAY_FABLE_MODEL` and `HEADLESS_RELAY_FABLE_EFFORT` (`low` to `max`; `max`
+selects deep mode). The model override also takes another Claude model, for example
+`claude-opus-5-5`, when a workflow wants an Opus lane with the same mechanics. The accounting line
+names the model ids from `modelUsage`; behind a non-Anthropic `ANTHROPIC_BASE_URL` those only
+echo the requested id (see "Endpoint" above). Fable 5.2 needs Claude Code 2.1.321 or later. A request
+that Fable's safety classifiers flag re-runs on another model (Opus 4.8 for cybersecurity, Opus 5
+for biology), which security reviews can trigger; when `modelUsage` names that model, report it
+as the model that answered.
 
 ```bash
+# fable_relay PROMPT-FILE [extra claude args]: Fable 5.2, council mode (high effort; xhigh for an
+# Opus HEADLESS_RELAY_FABLE_MODEL), bounded.
+# fable_relay_deep PROMPT-FILE [extra claude args]: deep mode (max effort + ultrathink), for narrow
+# follow-ups. Budget: no default cap on a subscription login, $2 / $5 with metered credentials;
+# HEADLESS_RELAY_FABLE_BUDGET_USD / _DEEP_BUDGET_USD always apply (0/none = off).
+# Exit 124 = deadline, 4 = stopped on the budget cap, 3 = empty answer.
 fable_relay() (
-  # Fable 5.2 lane: max effort and the ultrathink keyword on every call.
-  # Usage: fable_relay PROMPT-FILE [extra claude args, e.g. --output-format json]
   f=${1:-}
   if [ -z "$f" ] || [ ! -f "$f" ]; then
     echo "fable_relay: usage: fable_relay PROMPT-FILE [claude args...]" >&2
     exit 2
   fi
   shift
+  case "${HEADLESS_RELAY_ROOT:-}" in /*) ;; *) echo "fable_relay: absolute HEADLESS_RELAY_ROOT required" >&2; exit 2;; esac
+  [ -f "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" ] || { echo "fable_relay: scripts/relay_run.py missing" >&2; exit 1; }
   m=${HEADLESS_RELAY_FABLE_MODEL:-claude-fable-5-2}
-  e=${HEADLESS_RELAY_FABLE_EFFORT:-max}
-  p=$(cat "$f") || exit 2
-  case "$p" in
-    ultrathink|ultrathink[[:space:]]*) ;;
-    *) p="ultrathink
-$p" ;;
+  case "$m" in
+    *opus*) e=${HEADLESS_RELAY_FABLE_EFFORT:-xhigh} ;;
+    *) e=${HEADLESS_RELAY_FABLE_EFFORT:-high} ;;
   esac
-  CLAUDE_CODE_EFFORT_LEVEL=$e claude --model "$m" --effort "$e" -p "$p" "$@"
+  p=$(cat "$f") || exit 2
+  if [ "$e" = max ]; then
+    t=${HEADLESS_RELAY_FABLE_DEEP_TIMEOUT:-1200}
+    bo=--default-budget bv=5
+    if [ -n "${HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD:-}" ]; then bo=--budget bv=$HEADLESS_RELAY_FABLE_DEEP_BUDGET_USD; fi
+    [ "${#p}" -le 5120 ] || echo "fable_relay: deep mode is meant for narrow follow-ups under about 5 KB; this prompt has ${#p} characters" >&2
+  else
+    t=${HEADLESS_RELAY_FABLE_TIMEOUT:-600}
+    bo=--default-budget bv=2
+    if [ -n "${HEADLESS_RELAY_FABLE_BUDGET_USD:-}" ]; then bo=--budget bv=$HEADLESS_RELAY_FABLE_BUDGET_USD; fi
+  fi
+  if [ "$e" = max ] || [ "${HEADLESS_RELAY_FABLE_ULTRATHINK:-0}" = 1 ]; then
+    case "$p" in
+      ultrathink|ultrathink[[:space:]]*) ;;
+      *) p="ultrathink
+$p" ;;
+    esac
+  else
+    case "$p" in
+      *ultrathink*) echo "fable_relay: the prompt contains 'ultrathink', which deepens this turn; drop it for council speed or use fable_relay_deep" >&2 ;;
+    esac
+  fi
+  iso=--isolate
+  if [ "${HEADLESS_RELAY_CLAUDE_ISOLATE:-1}" = 0 ]; then iso=; fi
+  CLAUDE_CODE_EFFORT_LEVEL=$e
+  export CLAUDE_CODE_EFFORT_LEVEL
+  exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --claude --deadline "$t" "$bo" "$bv" $iso -- \
+    --model "$m" --effort "$e" -p "$p" "$@"
+)
+fable_relay_deep() (
+  HEADLESS_RELAY_FABLE_EFFORT=max
+  export HEADLESS_RELAY_FABLE_EFFORT
+  fable_relay "$@"
 )
 ```
+
+### Effort per lane
+
+Council lanes should finish near each other without a real quality loss. Defaults, with
+Artificial Analysis Intelligence Index v5 figures (free endpoint
+`GET https://artificialanalysis.ai/api/v2/language/models/free`, read 2026-12-03; cost per task at
+list price, median end-to-end response time):
+
+| Lane, effort | Intelligence | Cost per task | Median response | Helper default |
+|--------------|--------------|---------------|-----------------|----------------|
+| Claude Fable 5.2 `high` | 62 | $9.08 | 40 s | **`fable_relay`** (`xhigh` 62 / $14.83 / 94 s; `max` 65 / $26.54 / 225 s) |
+| Claude Opus 5.5 `high` | 52 | $3.46 | 42 s | |
+| Claude Opus 5.5 `xhigh` | 58 | $6.05 | 132 s | **Opus via `claude_relay` / `fable_relay`** |
+| Claude Opus 5.5 `max` | 59 | $10.04 | 777 s | |
+| GPT-6.2 Astra `high` | 60 | $2.07 | 45 s | **codex recipes** (`HEADLESS_RELAY_GPT_EFFORT`) |
+| GPT-6.2 Astra `xhigh` | 62 | $2.52 | 99 s | |
+| GPT-6.2 Sol `high` | 55 | $0.56 | 40 s | **codex recipes** |
+| GPT-6.2 Sol `xhigh` | 56 | $0.65 | 95 s | |
+| Gemini 4 Neon `high` | 60 | $3.74 | 42 s | **`"Gemini 4 Neon (High)"`** in every agy recipe |
+| Gemini 4 Neon `xhigh` | 62 | $6.44 | 104 s | |
+| GLM-5.4 `max` | not listed yet | | | **`opencode run --variant max`** |
+
+- **GPT:** `high`. `xhigh` adds 1 to 2 points for about 2.2x the time. The codex recipes pass
+  `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`, because without it a user
+  with no `model_reasoning_effort` in `config.toml` gets the model's default, which codex-cli
+  0.167.2's local model cache lists as `low` for `gpt-6.2-astra` and `gpt-6.2-sol`.
+- **Opus 5.5:** `xhigh`, 6 points above `high`; `max` adds 1 point for about 6x the time.
+- **GLM:** `--variant max` stays. Artificial Analysis has no GLM-5.4 entry yet (GLM-5.3 scores 32
+  at max against 23 at low). On the Z.ai Coding Plan endpoint, GLM-5.4 with tools off, one or two
+  runs each: on a 12 KB code-review prompt `high` took 96 s and `max` 122 s with comparable
+  findings; on a hard counting question `high` answered 0 of 2 correctly and `max` 1 of 2.
+- **Gemini:** Neon High (see the Gemini notes).
+
 
 Define `AGY_RO`, `agy_run` and `agy_answer` once before any Gemini example. `agy_run` bounds an
 agy run for real; `agy_answer` adds the `AGY_RO` read-only rules and turns an empty answer into a
@@ -913,15 +1163,98 @@ agy_answer() (
 ```
 
 
+### Bounded lanes: `lane_run` and `glm_answer`
+
+`agy_run` bounds the Gemini lane and `relay_run.py` bounds the Claude lanes. `lane_run` gives any
+other one-shot CLI the same treatment through `scripts/relay_run.py` (so it also needs
+`HEADLESS_RELAY_ROOT`): its own process group, a real deadline that kills the whole group and
+returns 124, and **exit 0 with blank output counts as a failure (3)**, because a lane that printed
+nothing has not answered. On another failure its stdout is not printed and its status is kept.
+`--stdin FILE` feeds a prompt file; otherwise stdin is `/dev/null` (which also keeps
+`codex exec` from waiting for more input). `HEADLESS_RELAY_RECEIPT` works here too.
+
+`glm_answer` is the GLM lane with one fallback. In a five-model council, `opencode run` 1.19.5
+with the prompt on stdin exited 0 after about 5.5 minutes with **empty output**, while
+`zcode --prompt` answered the same kind of prompt in about 5.8 minutes. So `glm_answer` tries
+OpenCode first and, when that attempt fails for any reason other than a signal (empty answer,
+deadline, nonzero exit, or no `opencode` binary), falls back once to the ZCode CLI.
+Each attempt gets `HEADLESS_RELAY_GLM_TIMEOUT` seconds (default 600), so the lane can take twice
+that. The fallback answers on the model ZCode serves (GLM-5.3 on ZCode app 3.14.5 / CLI 0.16.9,
+whose bundled provider list stops at glm-5.3), not on GLM-5.4, and its stderr line says so:
+record that lane as GLM-5.3 via ZCode.
+
+The fallback never runs in yolo mode. zcode's `--help` (0.16.9) says `--mode <mode>  Permission
+mode for prompts: build, edit, plan, or yolo (default: yolo for --prompt)`, so a bare
+`zcode --prompt` auto-approves tools. `glm_answer` passes `--mode plan`, the most restrictive mode
+that still answers a text prompt: ZCode's own quickstart makes its first non-interactive call with
+`--mode plan` and a prompt that asks for a one-line reply without tools
+([zai-org/ZCode apps/zcode-cli/docs/usage/01-quickstart.md](https://github.com/zai-org/ZCode/blob/main/apps/zcode-cli/docs/usage/01-quickstart.md)),
+and a `--mode plan` call answered on CLI 0.16.9 on 2026-10-09 (see the ZCode notes in
+references/cli-reference.md). It also runs from a fresh, empty, non-git temp directory that is
+removed afterwards, like the other text lanes, so the fallback never starts in the caller's
+repository. The fallback with `--mode plan` has not yet been run end to end through `glm_answer`
+on a machine with ZCode.
+
 ```bash
-# GPT (Codex) — default sandbox is read-only, no network
-codex exec "your question here"
+# lane_run SECS [--stdin FILE] CMD [ARGS...]: one lane with a real deadline (124, whole process
+# group killed). Exit 0 with blank output is a failure (3); other failures keep their status.
+lane_run() (
+  case "${HEADLESS_RELAY_ROOT:-}" in /*) ;; *) echo "lane_run: absolute HEADLESS_RELAY_ROOT required" >&2; exit 2;; esac
+  [ -f "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" ] || { echo "lane_run: scripts/relay_run.py missing" >&2; exit 1; }
+  t=${1:-}
+  [ "$#" -gt 0 ] && shift
+  if [ "${1:-}" = --stdin ]; then
+    s=${2:-}
+    [ "$#" -ge 2 ] && shift 2
+    exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --deadline "$t" --stdin "$s" -- "$@"
+  fi
+  exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --deadline "$t" -- "$@"
+)
+# glm_answer PROMPT-FILE: GLM-5.4 through OpenCode, then ONE fallback to zcode --prompt --mode plan
+# (never yolo; from an empty temp dir) when that attempt fails or answers empty.
+# HEADLESS_RELAY_GLM_TIMEOUT seconds per attempt (default 600).
+glm_answer() (
+  f=${1:-}
+  if [ -z "$f" ] || [ ! -f "$f" ]; then
+    echo "glm_answer: usage: glm_answer PROMPT-FILE" >&2
+    exit 2
+  fi
+  t=${HEADLESS_RELAY_GLM_TIMEOUT:-600}
+  rc=127
+  if command -v opencode >/dev/null 2>&1; then
+    lane_run "$t" --stdin "$f" opencode run -m "${HEADLESS_RELAY_GLM_MODEL:-zai-coding-plan/glm-5.4}" --variant max && exit 0
+    rc=$?
+    case $rc in
+      129|13[0-9]|14[0-3]) exit "$rc" ;;  # interrupted by a signal: no fallback
+    esac
+    echo "glm_answer: opencode failed (status $rc)" >&2
+  else
+    echo "glm_answer: opencode not found" >&2
+  fi
+  if ! command -v zcode >/dev/null 2>&1; then
+    echo "glm_answer: zcode not found either; GLM lane unavailable" >&2
+    exit "$rc"
+  fi
+  p=$(cat "$f") || exit 2
+  d=$(mktemp -d "${TMPDIR:-/tmp}/glm-zcode.XXXXXX") && d=$(cd "$d" && pwd -P) || exit 1
+  echo "glm_answer: falling back once to zcode --prompt --mode plan; it answers on the model ZCode serves (GLM-5.3 on ZCode 3.14.5), not GLM-5.4" >&2
+  rc=0
+  (cd "$d" && lane_run "$t" zcode --mode plan --prompt "$p") || rc=$?
+  rm -rf "$d"
+  exit "$rc"
+)
+```
+
+```bash
+# GPT (Codex) — default sandbox is read-only, no network. Effort is explicit: without it a user
+# with no model_reasoning_effort in config.toml gets the model default (low for GPT-6.2).
+codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" "your question here"
 
 # GLM via OpenCode
 echo "your question here" | opencode run -m "zai-coding-plan/glm-5.4" --variant max
 
 # GLM via the ZCode app's bundled CLI (one-time setup: references/cli-reference.md)
-zcode --prompt "your question here"
+zcode --mode plan --prompt "your question here"   # never the yolo default for answers
 
 # Kimi K3 via the native CLI and its own OAuth. Explicit K3 always selects the exact native alias.
 kimi_relay "your question here" "kimi-code/k3"
@@ -938,7 +1271,7 @@ grok_relay "your question here"
 
 # Gemini via Antigravity — model id or display string from `agy models`. agy 1.3.x exits 0 with
 #   EMPTY output when it auto-denied a tool; agy_answer turns that into exit 3 (124 = deadline).
-agy_answer 300 -p "your question here" --model "Gemini 4 Hydrogen (High)"
+agy_answer 300 -p "your question here" --model "Gemini 4 Neon (High)"
 
 # Claude (headless subprocess)
 claude_relay -p "your question here"
@@ -948,7 +1281,7 @@ claude_relay -p "your question here"
 
 | Prompt shape | Form | Example |
 |--------------|------|---------|
-| Short, one line, no special chars | Inline argument or `echo … \|` | `codex exec "is this regex safe?"` |
+| Short, one line, no special chars | Inline argument or `echo … \|` | `codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" "is this regex safe?"` |
 | Long, multi-line, or contains backticks / `$` / quotes / a diff | File + stdin | write `/tmp/handoff.md`, then `< /tmp/handoff.md` |
 | Programmatic content blocks | JSON flag | `grok --prompt-json '…'` — run it through the `grok_relay` shape (empty HOME + clean temp GROK_HOME + `GROK_AUTH_PATH`/`XAI_API_KEY` + `--deny '*'`); swap `-p "$1"` for `--prompt-json "$1"` in a copy of the helper |
 
@@ -965,14 +1298,14 @@ Per-CLI stdin behavior:
 
 ```bash
 # Codex: reads stdin when no prompt arg is given (or when the arg is "-")
-codex exec < /tmp/handoff.md
+codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" < /tmp/handoff.md
 
 # OpenCode: no stdin-redirect; pipe it
 cat /tmp/handoff.md | opencode run -m "zai-coding-plan/glm-5.4" --variant max
 
 # ZCode: no stdin mode — substitute the file into the arg (a quoted "$()" passes the
 # bytes verbatim; the file's backticks/$ are NOT re-interpreted by the shell)
-zcode --prompt "$(cat /tmp/handoff.md)"
+zcode --mode plan --prompt "$(cat /tmp/handoff.md)"
 
 # Kimi: bounded regular-file adapter; >32 KiB is refused before CLI invocation.
 kimi_relay_file "/tmp/handoff.md" "$KIMI_MODEL"
@@ -983,7 +1316,7 @@ kimi_relay_file "/tmp/handoff.md" "$KIMI_MODEL"
 grok_relay "$(cat /tmp/handoff.md)"
 
 # Antigravity: substitute the file into the arg (agy 1.3.x also reads stdin when -p is omitted)
-agy_answer 300 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Hydrogen (High)"
+agy_answer 300 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Neon (High)"
 
 # Claude: command-substitute the file into the prompt arg
 claude_relay -p "$(cat /tmp/handoff.md)"
@@ -1035,25 +1368,39 @@ requested lanes:
 
 ```bash
 KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
-codex exec < /tmp/handoff.md > /tmp/ans-gpt.md 2>/dev/null &
-cat /tmp/handoff.md | opencode run -m "zai-coding-plan/glm-5.4" --variant max > /tmp/ans-glm.md 2>/dev/null &
+# Define lane_run, glm_answer, fable_relay, kimi_relay_file, grok_relay, agy_run and AGY_RO first.
+# Slowest lanes first: GLM and Fable take minutes, Codex well under one.
+glm_answer /tmp/handoff.md > /tmp/ans-glm.md 2>/tmp/ans-glm.err &
+glm_pid=$!
+(export HEADLESS_RELAY_RECEIPT=/tmp/ans-fable.json; fable_relay /tmp/handoff.md --tools "" --strict-mcp-config) > /tmp/ans-fable.md 2>/tmp/ans-fable.err &
+fable_pid=$!
+lane_run 600 --stdin /tmp/handoff.md codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" > /tmp/ans-gpt.md 2>/tmp/ans-gpt.err &
+gpt_pid=$!
 # Kimi: opt-in only, bounded file/deadline; preserve diagnostics and exact status.
 kimi_relay_file "/tmp/handoff.md" "$KIMI_MODEL" > /tmp/ans-kimi.md 2>/tmp/ans-kimi.err &
 kimi_pid=$!
 # Grok lane — grok_relay runs with empty HOME + clean temp GROK_HOME (no config leak) + tools denied:
-grok_relay "$(cat /tmp/handoff.md)" > /tmp/ans-grok.md 2>/dev/null &
+grok_relay "$(cat /tmp/handoff.md)" > /tmp/ans-grok.md 2>/tmp/ans-grok.err &
+grok_pid=$!
 if wait "$kimi_pid"; then kimi_status=0; else kimi_status=$?; fi
+if [ "$kimi_status" -eq 0 ] && [ ! -s /tmp/ans-kimi.md ]; then kimi_status=3; fi
 printf '%s\n' "$kimi_status" > /tmp/ans-kimi.status
+# One status file per lane. Exit 0 with no answer is a failure (3) for every lane.
+for lane in glm:$glm_pid fable:$fable_pid gpt:$gpt_pid grok:$grok_pid; do
+  if wait "${lane#*:}"; then s=0; else s=$?; fi
+  if [ "$s" -eq 0 ] && [ ! -s "/tmp/ans-${lane%%:*}.md" ]; then s=3; fi
+  printf '%s\n' "$s" > "/tmp/ans-${lane%%:*}.status"
+done
 wait
 # Gemini runs SEQUENTIALLY, AFTER the burst — agy 1.1.0 wedges inside a 3+ CLI burst (see below):
 # agy 1.3.x exits 0 with EMPTY output when it denied a tool, so an empty answer is a failure (3):
-if agy_run 300 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Hydrogen (High)" --settings "$AGY_RO" > /tmp/ans-gemini.md 2>/tmp/ans-gemini.err; then gemini_status=0; else gemini_status=$?; fi
+if agy_run 600 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Neon (High)" --settings "$AGY_RO" > /tmp/ans-gemini.md 2>/tmp/ans-gemini.err; then gemini_status=0; else gemini_status=$?; fi
 if [ "$gemini_status" -eq 0 ] && [ ! -s /tmp/ans-gemini.md ]; then gemini_status=3; fi
 printf '%s\n' "$gemini_status" > /tmp/ans-gemini.status
 ```
 
-On a machine with ZCode instead of OpenCode, swap the GLM lane:
-`zcode --prompt "$(cat /tmp/handoff.md)" > /tmp/ans-glm.md 2>/dev/null &`
+`glm_answer` covers a machine with ZCode instead of OpenCode: without an `opencode` binary it
+goes straight to `zcode --prompt`.
 
 Gemini caution: run the `agy` lane SEQUENTIALLY (before the burst or after it finishes), not
 inside it — agy 1.1.0 reliably wedges when started alongside 3+ other concurrent model CLIs
@@ -1062,12 +1409,27 @@ the Antigravity section of [references/cli-reference.md](references/cli-referenc
 That warning is the multi-CLI burst. It does not cover agy-only lanes for independent jobs
 (the subsection below).
 
-Before synthesis, read `/tmp/ans-kimi.status`: a nonzero status (including timeout 124 or input
-rejection 2) means the Kimi lane failed, even if it emitted partial text. Do not promote that
-artifact as a successful answer; keep its bounded diagnostic/status and successful siblings.
-The bare `wait` above joins remaining siblings, not a Kimi success check. Read
-`/tmp/ans-gemini.status` the same way: 124 is the `agy_run` deadline, 3 an empty answer (a denied
-tool; `/tmp/ans-gemini.err` says which), and either one means the Gemini lane failed.
+Before synthesis, read every `/tmp/ans-<lane>.status`. A nonzero status means that lane failed,
+even if it emitted partial text: do not promote that artifact as an answer, keep its bounded
+diagnostic and status, and keep the successful siblings. The statuses: 124 is a deadline (the
+helper killed the lane's process group), 3 an empty answer (exit 0 with no text, for example
+OpenCode's empty exit or a Gemini tool denial; the `.err` file says which), 2 input rejected,
+4 Fable stopped on its budget cap (the text printed is the full answer of a tools-off turn, so
+it can be used, but report that it passed the cap), 128+N a signal. The bare `wait` joins remaining
+siblings; it is not a success check.
+
+Report a timed-out lane as **no answer**, with its deadline and its cost. For the Claude/Fable
+lanes the cost comes from the `HEADLESS_RELAY_RECEIPT` file (or the accounting line in `.err`):
+a finished run reports `est_cost_usd`, a list-price estimate that is plan usage on a
+subscription; a run killed at the deadline has no result event, so report "cost not reported"
+with the receipt's thinking-token estimate. Per-lane deadlines and the start order are in
+[references/party-mode.md](references/party-mode.md).
+
+**Tools-off lanes answer in text only.** Every council prompt sent to a lane without tools says
+that the model cannot run code or tools and must answer in text. Treat any "I ran it and got X"
+claim from a tools-off lane as unverified: in one test a tools-off GLM-5.4 lane, given a counting
+question, printed a script instead of an answer and twice reported a made-up "result" of that
+script.
 
 Then read the successful answer files and present a merged view: shared findings first, then each model's
 unique points, then contradictions to resolve. A finding cited with a specific file:line by one
@@ -1088,45 +1450,107 @@ Each call used the existing `agy_run` hard deadline at 900 s, with one retry on 
 lane claims an item with an atomic `mkdir locks/NN` plus an `inflight/NN` file holding the
 lane PID. It skips an item whose output already exists, or whose inflight PID is alive, and
 removes both markers when the item is done, so a relaunch resumes. The runner was started
-detached with `setsid nohup bash runner.sh &`, so it survives the calling agent's turn. The
-aggregate index was built once, after every lane had finished, not per item.
+detached, so it survives the calling agent's turn. (The sketch below now takes over a dead
+claim under a second atomic `mkdir locks/NN.take`: in the offline test two lanes could both
+reclaim the same dead claim with the old remove-and-recreate. A lane killed between that
+`mkdir` and its `rmdir` leaves `locks/NN.take`; remove it by hand.) The aggregate index was built once, after
+every lane had finished, not per item.
+
+**Run agy from inside the item folder and name the clip.** Each item folder holds one file,
+`clip.mp4`. The runner reads `prompt.md` before any `cd`, then runs
+`cd items/NN && agy_run … --add-dir "$PWD"` and the prompt says "Watch clip.mp4 in your
+workspace (read only that file)" — the `watch_clip` pattern. With `--add-dir items/NN` from the
+batch root and a prompt that did not name the file, agy 1.5.23 on Neon could not find the clip:
+`AGY_RO` denies `run_command`, agy has no listing tool and `read_file` on a directory fails, so
+all three lanes of a test batch answered that they could not find the file, and the old sketch
+published those refusals as answers.
+
+**Do not publish a refusal.** `prompt.md` must ask for a first line that proves the clip was
+watched, for example:
+
+```text
+Watch clip.mp4 in your workspace (read only that file).
+If you watched it, make the first line exactly: WATCHED clip.mp4
+If you cannot open or watch it, make the first line exactly: NO CLIP, and say why.
+Then give every on-screen text line and the spoken words, with times.
+```
+
+The runner publishes `out/NN.md` only when the answer's first non-empty line is
+`WATCHED clip.mp4` (case-insensitive, Markdown `*`/`` ` `` ignored). Anything else, such as "I
+could not find the file", returns 5 and is retried once; it is never published, and the next
+launch can claim the item again. A positive marker beats matching refusal phrases, because the
+spoken words in a clip can contain "I can't see" or "could not find" too. The marker is a
+format check, not proof: a model can still claim to have watched a clip it did not read, so
+spot-check a few answers against the clips.
+
+**macOS.** `setsid` is Linux-only (not on macOS's `PATH`); the Python line in the sketch does
+the same detach with the `python3` the skill already needs. macOS `/bin/bash` is 3.2, which has
+no `$BASHPID` (it expands to an empty string), so a lane that recorded `$BASHPID` wrote an empty
+PID and a crashed lane's claim was never reclaimed. The sketch takes the lane PID from a child's
+`$PPID` instead, which works on bash 3.2 and later; `scripts/test-agy-batch.py` runs it under
+every bash it is given, including 3.2.57. One run on macOS (2026-12-04, agy 1.5.23, `/bin/bash`
+3.2.57, the sketch as shipped with `LANES=5`): after the Python detach line the runner had parent
+PID 1 and its own process group, and it kept running after the launching shell exited.
 
 ```bash
-# runner.sh — sketch of that 2026-11-01 agy-only batch. Not a shipped helper, not a guarantee.
-# Define agy_run and AGY_RO once first. bash: $BASHPID is this lane ($$ is the parent). No other model CLI.
-# 4 to 6 lanes were the observed range; one video per call; agy_run 900; one retry.
+# runner.sh — sketch of an agy-only batch. Not a shipped helper, not a guarantee.
+# Define agy_run and AGY_RO once first. No other model CLI in the burst.
+# Layout: prompt.md (names clip.mp4 and asks for the WATCHED line) and items/NN/clip.mp4.
+# Works on bash 3.2 (macOS /bin/bash) and later. One clip per call; agy_run 900; one retry.
 # Detach so the batch outlives the calling agent's turn:
-#   setsid nohup bash runner.sh &
+#   Linux: setsid nohup bash runner.sh </dev/null >runner.log 2>&1 &
+#   macOS (no setsid): nohup python3 -c 'import os,sys; os.fork() and os._exit(0); os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' bash runner.sh </dev/null >runner.log 2>&1 &
 LANES=5
-mkdir -p locks inflight out
-# items/NN/ holds that one clip only. agy can read everything under --add-dir.
-claim() { # $1 = NN. 0 = this lane owns it. mkdir is the atomic claim.
+P=$(cat prompt.md) || exit 2   # read the prompt before any cd
+[ -n "$P" ] || exit 2
+RUN=$$   # this launch; an item that failed in this launch is not tried again until the next one
+mkdir -p locks inflight out failed
+claim() { # $1 = NN, $2 = this lane's PID. 0 = this lane owns it. mkdir is the atomic claim.
   [ -s "out/$1.md" ] && return 1
+  took=
   if ! mkdir "locks/$1" 2>/dev/null; then
     pid=$(cat "inflight/$1" 2>/dev/null || true)
     # alive owner, or a claim that has not recorded a PID yet: leave it
     if [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null; then return 1; fi
-    rm -f "inflight/$1"
-    rmdir "locks/$1" 2>/dev/null || return 1
-    mkdir "locks/$1" 2>/dev/null || return 1
+    # dead owner: one lane takes the claim over, under a second atomic mkdir
+    mkdir "locks/$1.take" 2>/dev/null || return 1
+    took=1
+    if [ "$(cat "inflight/$1" 2>/dev/null || true)" != "$pid" ]; then
+      rmdir "locks/$1.take"; return 1   # someone else took it, or it finished
+    fi
   fi
-  printf '%s\n' "$BASHPID" > "inflight/$1"
+  printf '%s\n' "$2" > "inflight/$1"
+  [ -z "$took" ] || rmdir "locks/$1.take"
+  # re-check under the claim: another lane may have finished this item since the first check
+  if [ -s "out/$1.md" ] || [ "$(cat "failed/$1" 2>/dev/null)" = "$RUN" ]; then
+    rm -f "inflight/$1"; rmdir "locks/$1" 2>/dev/null || true; return 1
+  fi
 }
-run_one() { # $1 = items/NN, $2 = NN. Publish out/NN.md only after a non-empty answer.
+watched() { # 0 = the first non-empty line is the marker prompt.md asks for
+  printf '%s\n' "$1" | sed -n '/[^[:space:]]/{p;q;}' | tr -d '*`\r' \
+    | grep -Eqix '[[:space:]]*WATCHED clip\.mp4[[:space:]]*'
+}
+run_one() { # $1 = items/NN/, $2 = NN. Publish out/NN.md only after a watched, non-empty answer.
   try() {
-    text=$(agy_run 900 -p "$(cat prompt.md)" --model gemini-4-hydrogen-high --add-dir "$1" --settings "$AGY_RO" </dev/null) || return $?
+    text=$(cd "$1" && agy_run 900 -p "$P" --model gemini-4-neon-high --add-dir "$PWD" --settings "$AGY_RO" </dev/null) || return $?
     [ -n "$text" ] || return 3   # empty answer: existing agy 1.3.x failure
+    if ! watched "$text"; then
+      printf 'item %s: no "WATCHED clip.mp4" first line, not published\n' "$2" >&2
+      return 5
+    fi
     printf '%s\n' "$text"
   }
-  try "$1" > "out/$2.md.tmp" || try "$1" > "out/$2.md.tmp" || return $?
+  try "$1" "$2" > "out/$2.md.tmp" || try "$1" "$2" > "out/$2.md.tmp" || return $?
   mv "out/$2.md.tmp" "out/$2.md"
 }
 lane() {
+  me=$(exec sh -c 'echo "$PPID"')   # this lane's PID; $BASHPID is empty on bash 3.2
+  [ -n "$me" ] || { echo "lane: cannot read its own PID" >&2; return 1; }
   for dir in items/*/; do
-    [ -d "$dir" ] || continue
+    [ -f "${dir}clip.mp4" ] || continue
     id=$(basename "$dir")
-    claim "$id" || continue
-    run_one "$dir" "$id" || rm -f "out/$id.md.tmp"
+    claim "$id" "$me" || continue
+    run_one "$dir" "$id" || { rm -f "out/$id.md.tmp"; printf '%s\n' "$RUN" > "failed/$id"; }
     rm -f "inflight/$id"
     rmdir "locks/$id" 2>/dev/null || true
   done
@@ -1139,12 +1563,25 @@ wait
 for f in out/*.md; do [ -f "$f" ] && printf '%s\n' "$f" >> index.txt; done
 ```
 
-The model id has to be one this account's `agy models` lists. That run used `gemini-4-argon-high`;
-Argon leaves Antigravity on 2026-11-30 (see the Gemini notes in references/cli-reference.md), so
-the sketch now names `gemini-4-hydrogen-high`, which watched a test clip correctly on 2026-11-25.
-The 65-clip batch observation has not been repeated on Hydrogen. An empty answer is still a failure: agy 1.3.x exits 0 with no text when it
-denies a tool, which is why the sketch treats empty output as exit 3 (the same rule as
-`agy_answer`). A failed attempt does not leave `out/NN.md`, so the next launch can claim it.
+The model id has to be one this account's `agy models` lists. The 2026-11-01 run used
+`gemini-4-argon-high`; Argon left Antigravity on 2026-11-30 (see the Gemini notes in
+references/cli-reference.md). The sketch named `gemini-4-hydrogen-high` from 2026-11-25 and now
+names `gemini-4-neon-high`, the default Gemini model since 2026-12-02 (`gemini-4-hydrogen-high`
+is the fallback). **One observation on Neon** (2026-12-03, agy 1.5.23, macOS): three 3 s clips
+with on-screen text and speech, three lanes, this layout (`clip.mp4` per folder, run from the
+item folder, a prompt that names the file): 3 of 3 correct, text and speech word for word, 33 s
+for the whole batch. That run's prompt did not yet ask for the `WATCHED` line. **One run of the
+sketch as shipped** (2026-12-04, agy 1.5.23, Neon, macOS `/bin/bash` 3.2.57, the example
+`prompt.md` above, `LANES=5`, the Python detach): three real 3 s clips plus one item whose
+`clip.mp4` was a text file. After 38 s the three real clips were published, each with the first
+line `WATCHED clip.mp4` and the on-screen text and speech correct. The fake item was tried twice
+and not published; `failed/04` held the launch PID, and `locks/` and `inflight/` were empty
+afterwards. The races and negative mutations are covered by the offline test with a stub
+`agy_run`. An empty answer
+is still a failure: agy 1.3.x exits 0 with no text when it denies a tool, which is why the
+sketch treats empty output as exit 3 (the same rule as `agy_answer`). A failed attempt does not
+leave `out/NN.md`; it leaves `failed/NN` with the launch's PID, so other lanes of the same
+launch do not retry it (one attempt plus one retry per launch), and the next launch can claim it.
 
 ### Scenario D — the model must read the repo or run git/gh
 Only Codex needs special handling: its default sandbox blocks file writes AND the network.
@@ -1206,7 +1643,8 @@ mode = "full"
 
 ```bash
 codex exec --enable network_proxy -c default_permissions="review-net" \
-  -c approval_policy="never" "review PR 123 with gh pr diff and flag correctness bugs"
+  -c approval_policy="never" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" \
+  "review PR 123 with gh pr diff and flag correctness bugs"
 ```
 
 `approval_policy="never"` matters when your config uses `on-request` with an auto-reviewer. That
@@ -1267,7 +1705,7 @@ working directory. The fresh-directory `kimi_relay` helper is intentionally one-
 Use **Codex** for repo-diff review; its review affordance beats a hand-written prompt:
 
 ```bash
-codex exec review --uncommitted          # reviews staged + unstaged + untracked
+codex exec review -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" --uncommitted   # staged + unstaged + untracked
 ```
 
 Prefer Codex for repo review. `grok --check` runs Grok in the repo with its tools, so it reads
@@ -1304,8 +1742,11 @@ perl -e 'alarm shift; exec @ARGV' 480 \
 # Gemini (agy 1.3.x): the 1.1.0 generate_image prompt now ends empty (print mode denies the shell
 # call the model makes instead). Run agy_image SOLO (the agy parallel-burst hang applies to media
 # too). The Google-account login covers it: no API key, no OpenRouter. Verified 2026-10-14 on
-# agy 1.3.4 with 3.8 Flash; re-run 2026-11-25 on agy 1.5.17 with Gemini 4 Hydrogen (High), now the
-# model below (details in references/cli-reference.md).
+# agy 1.3.4 with 3.8 Flash; re-run 2026-11-25 on agy 1.5.17 with Gemini 4 Hydrogen (High). The model
+# below is now Gemini 4 Neon (High), the default since 2026-12-02. One Neon run on 2026-12-03 (agy
+# 1.5.23, macOS): exit 0 in 41 s, saved a 199 KB JPEG matching the prompt. One run, not a guarantee:
+# an earlier Neon run (2026-11-25) returned no SAVED: path; if it fails, use "Gemini 4 Hydrogen
+# (High)" (details in references/cli-reference.md).
 # agy 1.3.x: images come from the built-in image-generator subagent and land in agy's own
 # conversation folder; copy one out only if the reported path, symlinks resolved, is inside THIS run's folder,
 # and never over an existing file (exit 4 if the name is taken)
@@ -1319,7 +1760,7 @@ agy_image() (   # usage: agy_image "description" OUTPUT-DIR   (exit 3 = no image
   # a write probe first, so an unwritable OUTPUT-DIR fails before any generation
   probe=$(mktemp "$2/.agyimg.XXXXXX") && rm -f "$probe" || { echo "agy_image: cannot write to $2" >&2; exit 2; }
   out=$(cd "$W" && agy_run 600 -p "Use your image-generator subagent now to generate $1. Do not call MCP or memory tools, and do not run shell commands. When done, print exactly: SAVED: <absolute path>." \
-    --model "Gemini 4 Hydrogen (High)" --output-format json </dev/null)
+    --model "Gemini 4 Neon (High)" --output-format json </dev/null)
   rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
   cid=$(printf '%s' "$out" | jq -r '.conversation_id // empty')
   src=$(printf '%s' "$out" | jq -r '.response // empty' | sed -n 's/^SAVED: //p' | tail -n 1)
@@ -1413,7 +1854,8 @@ were re-tested then:
 
 | Target | Can it watch a local clip headlessly? |
 |--------|---------------------------------------|
-| Gemini (agy, `"Gemini 4 Hydrogen (High)"`) | **YES** — the default video lane since 2026-11-25. On a 4 s test clip (agy 1.5.17, the `watch_clip` flow) it read the on-screen text and returned the speech split by sentence with times, in 21 s. `"Gemini 4 Neon (High)"` gave the same answer in 34 s and `"Gemini 4 Carbon (High)"` in 216 s. The lane to use for talks, interviews, jokes, quotes |
+| Gemini (agy, `"Gemini 4 Neon (High)"`) | **YES** — the default video lane since 2026-12-02. On a 4.5 s test clip (agy 1.5.21, macOS, the `watch_clip` flow) it read both on-screen lines and the two spoken sentences word for word, with times, in 24 s. The lane to use for talks, interviews, jokes, quotes |
+| Gemini (agy, `"Gemini 4 Hydrogen (High)"`) | **YES** — the default video lane from 2026-11-25 to 2026-12-02 and a working fallback. On a 4 s test clip (agy 1.5.17, the `watch_clip` flow) it read the on-screen text and returned the speech split by sentence with times, in 21 s; Neon (High) gave the same answer in 34 s that day and `"Gemini 4 Carbon (High)"` in 216 s |
 | Gemini (agy, `"Gemini 3.8 Flash (High)"`) | **YES, until 2026-11-30** — ~1 frame/s plus an automatic speech transcript (no raw audio); the default video lane until 2026-11-25 and still correct on that test (51 s). It leaves Antigravity on 2026-11-30, so do not pin it |
 | Gemini (agy, `"Gemini 4 Argon (High)"`, Google AI Ultra / eligible Enterprise only; leaves Antigravity on 2026-11-30) | **YES** — one 20 s test (2026-10-14, agy 1.3.4, the `watch_clip` flow with the model swapped): speech came back split by sentence, with start and end times within about 0.6 s of word-level STT cue times (3.8 Flash returned one block in that run but split by sentence in two later runs, so this is not a clear difference). It also listed five booth names that the frames at that timestamp do not show, so check on-screen text and names against the frames |
 | GLM-5.3-Flash | **Frames only, no speech**, and only through the Coding Plan API's `video_url` part. `opencode` lists the model as video-capable but its provider rejects video (and `run` exits 0 with empty output); `zcode --attach` forwards an empty placeholder |
@@ -1430,7 +1872,7 @@ watch_clip() (   # subshell: its own EXIT trap, so each clip's workspace is remo
   P=$(cat "$2") || exit 1   # read the prompt before cd; keep it out of the workspace
   # agy can hang: agy_run (define it once, above) stops it after 300 s with exit 124
   # AGY_RO keeps it answer-only; on agy 1.5.13 `--mode plan` ended this prompt empty
-  out=$(cd "$W" && agy_run 300 -p "$P" --model "Gemini 4 Hydrogen (High)" --add-dir "$W" --sandbox --settings "$AGY_RO" </dev/null)
+  out=$(cd "$W" && agy_run 300 -p "$P" --model "Gemini 4 Neon (High)" --add-dir "$W" --sandbox --settings "$AGY_RO" </dev/null)
   rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
   # agy 1.3.4 exits 0 with EMPTY output when it auto-denied a tool ("jetski: no output produced")
   [ -n "$out" ] || { echo "watch_clip: empty answer; agy probably denied a tool" >&2; exit 3; }
@@ -1460,7 +1902,7 @@ harness is the orchestrator. Two ways to hand off to Claude, and they are NOT in
 |--------|-------------|
 | Native subagent (`model: "inherit"` only when the parent already runs the desired variant) | In-session, no subprocess, result returns straight to the orchestrator. When switching variants, select a supported explicit full model id instead of assuming an alias picks that variant. |
 | `claude_relay -p …` | When Claude must run truly parallel alongside the codex/opencode/grok subprocesses in one shell burst, or you need a clean JSON transcript with its own session id. Native model selection unless explicitly overridden. |
-| `fable_relay PROMPT-FILE …` | Every handoff to Claude Fable 5.2: RePrompter-built prompt, `max` effort, `ultrathink` (see the Fable 5.2 lane section). |
+| `fable_relay PROMPT-FILE …` / `fable_relay_deep PROMPT-FILE …` | Every handoff to Claude Fable 5.2: RePrompter-built prompt. Council mode (`high`, 600 s; a dollar cap only with metered credentials) by default; deep mode (`max` + `ultrathink`) only for a narrow follow-up (see the Fable 5.2 lane section). |
 
 Native selection is version- and policy-dependent, not a guarantee of the served model.
 The [current subagent docs](https://code.claude.com/docs/en/sub-agents) accept aliases, full model
@@ -1518,7 +1960,7 @@ while a same-provider second opinion should stay in-session as a subagent.
 | "Is the Grok lane read-only / local?" | No — Grok is a cloud model; your prompt goes to xAI. `grok_relay` keeps your other tools' config and grok's own globals out of the turn and denies tools, but never call it "read-only" or "local" |
 | Codex: `unexpected argument '--ask-for-approval'` | `codex exec` never prompts; drop the flag (Scenario D) |
 | Codex: "network access restricted" / `gh` fails | Add `--sandbox workspace-write -c 'sandbox_workspace_write.network_access=true'`. If the run reads untrusted text, use a permissions profile with a domain allowlist instead, because `--sandbox` replaces the profile's file denies (Scenario D) |
-| Codex answer seems shallow | GPT-5.6 models default to LOW reasoning effort — pass `-c model_reasoning_effort="high"`/`"ultra"` explicitly |
+| Codex answer seems shallow | GPT-6.2 (`gpt-6.2-astra`, `gpt-6.2-sol`) defaults to LOW reasoning effort (codex-cli 0.167.2's local model cache lists `default_reasoning_level: low`; GPT-5.6 did the same). The answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`; add it to any hand-written `codex exec` call |
 | Prompt with backticks / `$` mangled or runs as a command | Use the file + stdin form, not inline `"…"` |
 | Grok stderr shows `AuthorizationRequired` / `Skipping MCP tool` but stdout arrives | Cosmetic startup noise — pipe `2>/dev/null` |
 | `grok models` prints "You are not authenticated." — but a model list appears right below it | Cosmetic: the header mirrors the expired cached token read at process start; the same call then refreshes the token and fetches the catalog. A model list in the output means Grok is **available** — do not skip the lane. Only "not authenticated" with NO model list is real (auth.json missing → `grok login`; auth.json present → one bounded real call decides). See the Grok availability ladder in [references/cli-reference.md](references/cli-reference.md). `--yolo` / `--always-approve` are permission flags, never an auth fix |
