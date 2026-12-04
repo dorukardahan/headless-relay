@@ -892,7 +892,7 @@ subagent writes the image.
   1.5.23, macOS: `agy_image` exited 0 in 41 s and saved a 199 KB JPEG matching the prompt (an
   earlier Neon run on 2026-11-25 returned no `SAVED:` path); the parallel batch sketch, run from
   each item folder with `clip.mp4` named in the prompt, got 3 of 3 clips right in 33 s with three
-  lanes; one run of the shipped sketch with the `WATCHED` check (same day, five lanes) published 3
+  lanes; one run of the shipped sketch with the `WATCHED` check (2026-12-04, five lanes) published 3
   of 3 real clips in 38 s and did not publish an item whose `clip.mp4` was a text file. If either
   fails, switch that call to Hydrogen.
 
@@ -1018,7 +1018,7 @@ Notes, all live-verified:
   the runner published those refusals. The sketch now runs agy from the item folder with
   `--add-dir "$PWD"`, names `clip.mp4` in the prompt, publishes only answers whose first line is
   `WATCHED clip.mp4`, and records the lane PID in a way that works on macOS's bash 3.2 (one run
-  on 2026-12-03, agy 1.5.23, macOS `/bin/bash` 3.2.57, with the Python detach; see SKILL.md).
+  on 2026-12-04, agy 1.5.23, macOS `/bin/bash` 3.2.57, with the Python detach; see SKILL.md).
 - **Bound every run with `agy_run`.** agy is a Go binary, and Go programs ignore SIGALRM, so the
   usual macOS `perl -e 'alarm …; exec agy …'` wrapper does not stop it: a 3 s alarm let a 60 s
   run finish with exit 0 (1.3.4, 2026-10-14). `agy_run` runs agy in a process group led by a
