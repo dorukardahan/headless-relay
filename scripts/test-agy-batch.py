@@ -82,7 +82,9 @@ def version(shell):
 
 
 def run_batch(shell, block):
-    base = Path(tempfile.mkdtemp(prefix="agy-batch-"))
+    # resolve(): on macOS mkdtemp() gives /var/folders/..., while the stub records $PWD as
+    # /private/var/folders/... (/var is a symlink), so compare real paths.
+    base = Path(tempfile.mkdtemp(prefix="agy-batch-")).resolve()
     try:
         batch = base / "batch"
         behav = base / "behav"

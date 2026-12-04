@@ -99,7 +99,7 @@ def contract(helper, quick=False):
     failures = []
     shells = SHELLS[1:] if quick else SHELLS
     with tempfile.TemporaryDirectory(prefix="lane-run-", dir=os.environ.get("TMPDIR")) as tmp:
-        base = Path(tmp)
+        base = Path(tmp).resolve()   # the zcode stub records os.getcwd(), a real path (macOS /var -> /private/var)
         h = Harness(helper, base)
         g = 'glm_answer "$PWD/brief.md"'
         checks = [

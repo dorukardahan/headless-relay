@@ -745,16 +745,24 @@ installed and set `HEADLESS_RELAY_ROOT` to its absolute path, as for the Kimi la
   variables). A Claude Code profile that points at another provider exports these to every shell
   it starts. When `ANTHROPIC_BASE_URL` is set and its host is not `api.anthropic.com`, the runner
   prints one stderr warning naming the host (only the host: a URL can carry credentials) and adds
-  `via=<host>` to the accounting line and `base_url_host` to the receipt.
+  `via=<host>` to the accounting line and `base_url_host` to the receipt. One run against a real
+  gateway (2026-12-03, Claude Code 2.1.335, macOS, `fable_relay` through Z.ai's
+  Anthropic-compatible endpoint): the warning named only `api.z.ai`, and the accounting line
+  showed `via=api.z.ai`.
   **`served=` cannot prove the provider:** it lists the model ids in Claude Code's `modelUsage`,
   which echo the requested id. Checked on macOS, Claude Code 2.1.335: `claude -p --model
   claude-fable-5-2` with `ANTHROPIC_BASE_URL` set to an Anthropic-compatible third-party
-  endpoint (Z.ai's) was answered by GLM, which said so, while `modelUsage` listed
-  `claude-fable-5-2`. Set `HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC=1` to refuse such a run
-  instead (exit 2, nothing started). Refusal is opt-in because LLM gateways, corporate proxies
-  and audit relays set `ANTHROPIC_BASE_URL` legitimately; a default refusal would break those
-  setups, while the warning makes the case visible. A council that labels a lane "Fable" should
-  set it, or unset `ANTHROPIC_BASE_URL` for that lane.
+  endpoint (Z.ai's) was answered by that endpoint, and the answer said it was GLM, while
+  `modelUsage` listed `claude-fable-5-2`. **The model's own answer is no proof either:** in the
+  2026-12-03 run behind a third-party endpoint the answer claimed to be Claude Fable 5.2, trained
+  by Anthropic. Only the host (the warning, `via=`, `base_url_host`) shows where the request
+  went. Set `HEADLESS_RELAY_CLAUDE_REQUIRE_ANTHROPIC=1` to refuse such a run instead (exit 2,
+  nothing started; one run on 2026-12-03, Claude Code 2.1.335, macOS, with a URL carrying
+  `user:password@` and `?token=`: exit 2 before any model call, and only the host was printed,
+  also by the warning without the refusal). Refusal is opt-in because LLM gateways, corporate
+  proxies and audit relays set `ANTHROPIC_BASE_URL` legitimately; a default refusal would break
+  those setups, while the warning makes the case visible. A council that labels a lane "Fable"
+  should set it, or unset `ANTHROPIC_BASE_URL` for that lane.
 
 **Effort.** With native model selection `claude_relay` sends no effort, so Claude's own settings
 decide. With an Opus `HEADLESS_RELAY_CLAUDE_MODEL` (an id containing `opus`) it sends `xhigh`:
@@ -1480,7 +1488,9 @@ the same detach with the `python3` the skill already needs. macOS `/bin/bash` is
 no `$BASHPID` (it expands to an empty string), so a lane that recorded `$BASHPID` wrote an empty
 PID and a crashed lane's claim was never reclaimed. The sketch takes the lane PID from a child's
 `$PPID` instead, which works on bash 3.2 and later; `scripts/test-agy-batch.py` runs it under
-every bash it is given, including 3.2.57.
+every bash it is given, including 3.2.57. One run on macOS (2026-12-03, agy 1.5.23, `/bin/bash`
+3.2.57, the sketch as shipped with `LANES=5`): after the Python detach line the runner had parent
+PID 1 and its own process group, and it kept running after the launching shell exited.
 
 ```bash
 # runner.sh — sketch of an agy-only batch. Not a shipped helper, not a guarantee.
@@ -1560,8 +1570,14 @@ names `gemini-4-neon-high`, the default Gemini model since 2026-12-02 (`gemini-4
 is the fallback). **One observation on Neon** (2026-12-03, agy 1.5.23, macOS): three 3 s clips
 with on-screen text and speech, three lanes, this layout (`clip.mp4` per folder, run from the
 item folder, a prompt that names the file): 3 of 3 correct, text and speech word for word, 33 s
-for the whole batch. That run's prompt did not yet ask for the `WATCHED` line; the marker check
-itself is covered by an offline test with a stub `agy_run`, not by a Neon run. An empty answer
+for the whole batch. That run's prompt did not yet ask for the `WATCHED` line. **One run of the
+sketch as shipped** (2026-12-03, agy 1.5.23, Neon, macOS `/bin/bash` 3.2.57, the example
+`prompt.md` above, `LANES=5`, the Python detach): three real 3 s clips plus one item whose
+`clip.mp4` was a text file. After 38 s the three real clips were published, each with the first
+line `WATCHED clip.mp4` and the on-screen text and speech correct. The fake item was tried twice
+and not published; `failed/04` held the launch PID, and `locks/` and `inflight/` were empty
+afterwards. The races and negative mutations are covered by the offline test with a stub
+`agy_run`. An empty answer
 is still a failure: agy 1.3.x exits 0 with no text when it denies a tool, which is why the
 sketch treats empty output as exit 3 (the same rule as `agy_answer`). A failed attempt does not
 leave `out/NN.md`; it leaves `failed/NN` with the launch's PID, so other lanes of the same
