@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,13 +18,15 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 BOUNDS = ["--output-format", "stream-json", "--verbose"]  # subscription login: no default cap
 # A stream-json speaking stub: records argv/env, then either exits STUB_RC without a result event,
-# sleeps (STUB_SLEEP) or answers with one result event.
+# sleeps (STUB_SLEEP), floods stdout (STUB_FLOOD = path of `yes`) or answers with one result event.
 STUB = """#!/usr/bin/env python3
 import json, os, sys, time
 from pathlib import Path
 Path(os.environ['ARGV_RECEIPT']).write_text(json.dumps({'argv':sys.argv[1:], 'native_model':os.environ.get('ANTHROPIC_MODEL'), 'config_dir':os.environ.get('CLAUDE_CONFIG_DIR'), 'effort_env':os.environ.get('CLAUDE_CODE_EFFORT_LEVEL')}))
 if os.environ.get('STUB_RC'):
     sys.exit(int(os.environ['STUB_RC']))
+if os.environ.get('STUB_FLOOD'):  # keep stdout readable all the time with valid stream-json events
+    os.execv(os.environ['STUB_FLOOD'], ['yes', json.dumps({'type': 'system', 'subtype': 'thinking_tokens', 'estimated_tokens': 5})])
 if os.environ.get('STUB_SLEEP'):
     time.sleep(float(os.environ['STUB_SLEEP']))
 print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'stub answer', 'total_cost_usd': 0.01,
@@ -210,6 +213,31 @@ def main():
             if run.returncode != 124 or took > 6 or run.stdout or "stopped at the 1s deadline" not in run.stderr:
                 raise AssertionError(f"claude_relay deadline/{shell}: rc={run.returncode} took={took:.1f}s stderr={run.stderr!r}")
     print("OK: claude_relay deadline returns 124 and prints no answer (sh/bash)")
+    # A lane that keeps stdout readable must still stop at the deadline (not run on to the capture
+    # limit). stream-json passthrough plus one CPU makes the stub refill the pipe faster than the
+    # runner reads it, as on a busy host; before the fix this ran 9-13 s and often returned 1.
+    yes = shutil.which("yes", path="/usr/bin:/bin")
+    if yes is None:
+        raise AssertionError("yes not found in /usr/bin or /bin")
+    with tempfile.TemporaryDirectory(prefix="claude-flood-", dir=os.environ.get("TMPDIR")) as tmp:
+        base = Path(tmp)
+        (base / "bin").mkdir()
+        (base / "bin/python3").symlink_to(sys.executable)
+        (base / "bin/claude").write_text(STUB)
+        (base / "bin/claude").chmod(0o700)
+        pin = None
+        if hasattr(os, "sched_setaffinity"):
+            cpu = min(os.sched_getaffinity(0))
+            pin = lambda: os.sched_setaffinity(0, {cpu})
+        env = {"HOME": str(base), "PATH": str(base / "bin"), "ARGV_RECEIPT": str(base / "a.json"), "STUB_FLOOD": yes,
+               "HEADLESS_RELAY_ROOT": str(ROOT), "HEADLESS_RELAY_HEARTBEAT": "0", "HEADLESS_RELAY_CLAUDE_TIMEOUT": "1"}
+        started = time.monotonic()
+        run = subprocess.run(["/bin/sh", "-c", "set -eu\n" + helper + '\nclaude_relay -p "q" --output-format stream-json --verbose'], env=env,
+                             cwd=base, capture_output=True, text=True, timeout=60, preexec_fn=pin)
+        took = time.monotonic() - started
+        if run.returncode != 124 or took > 4 or "stopped at the 1s deadline" not in run.stderr:
+            raise AssertionError(f"claude_relay deadline with busy stdout: rc={run.returncode} took={took:.1f}s stderr={run.stderr[-300:]!r}")
+    print(f"OK: claude_relay deadline holds while stdout stays busy (124 in {took:.1f}s)")
     # Semantic mutations must fail against the same actual-block harness.
     mutations = {
         "forced default": ('"$bo" "$bv" -- "$@"', '"$bo" "$bv" -- "$@" --model always-wrong'),

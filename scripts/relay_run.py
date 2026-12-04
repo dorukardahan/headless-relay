@@ -368,18 +368,19 @@ def run(opts, cmd):
         end = time.monotonic() + wait
         while not eof:
             left = end - time.monotonic()
-            if not select.select([fd], [], [], max(0.0, min(left, 0.2)))[0]:
-                if left <= 0:
-                    return
-                continue
-            try:
-                chunk = os.read(fd, 65536)
-            except BlockingIOError:
-                continue
-            if not chunk:
-                eof = True
-            else:
-                feed(chunk)
+            if select.select([fd], [], [], max(0.0, min(left, 0.2)))[0]:
+                try:
+                    chunk = os.read(fd, 65536)
+                except BlockingIOError:
+                    chunk = None
+                if chunk == b"":
+                    eof = True
+                elif chunk:
+                    feed(chunk)
+            # Check the time limit on every pass, not only when stdout is idle: a child that keeps
+            # stdout readable would otherwise hold this loop past the deadline and signal checks.
+            if time.monotonic() >= end:
+                return
 
     try:
         while True:
