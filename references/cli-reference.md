@@ -824,8 +824,8 @@ always wrong.
 
 ## Gemini via Antigravity — agy print mode
 
-The Antigravity CLI, `agy`, is the default Gemini lane (install:
-`curl -fsSL https://antigravity.google/cli/install.sh | bash`). Auth comes from the Antigravity
+The Antigravity CLI, `agy`, is the default Gemini lane (install: download Google's installer from
+`https://antigravity.google/cli/install.sh`, read it, then run it with `bash`). Auth comes from the Antigravity
 app/CLI Google login. First verified 2026-07-08 on agy 1.1.0; re-verified 2026-10-13 on agy 1.3.4,
 where print mode changed in three ways: it now auto-denies tools, it has JSON output, and it reads
 the prompt from stdin. Re-verified 2026-11-20 on agy 1.5.13 (Linux x64, the latest release that

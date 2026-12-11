@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-11
+
+Documentation only; no helper, recipe or default changed.
+
+### Changed
+
+- README and `references/cli-reference.md`: the Antigravity install hint no longer shows a pipe-to-shell one-liner. It says to download Google's installer, read it, then run it. The old line matched the pipe-to-shell pattern of skill-content scanners: on an OpenClaw host the daily ClawHub IOC scan had ended with findings every day since the skill was installed there, and those two lines were its only hits. Nothing else in the tree matches that scan's pattern list (checked with the scan's own patterns).
+- README: the pinned-clone example names `v3.5.0`, and the note about a tag that is not published yet now refers to `v3.5.1`.
+
 ## [3.5.0] - 2026-12-04
 
 Council-sized lanes. In a five-model council on a 25 KB review prompt the Fable lane, then at `max` effort with `ultrathink`, ran 33 minutes, produced 216K output tokens and an estimated $9.73 while the other lanes finished in under 6 minutes; a first attempt hit the caller's 20-minute deadline with no answer, its JSON output stayed empty until the end, and it answered in another language than the prompt's. OpenCode's GLM lane exited 0 with empty output after 5.5 minutes. The `max` answer did hold one valid finding the others missed, so deep mode stays, behind an explicit switch.
