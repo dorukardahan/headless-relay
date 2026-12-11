@@ -108,7 +108,7 @@ agent's skills directory:
 | Nous Research Hermes | `~/.hermes/skills/headless-relay/` (also scans `~/.agents/skills/`) |
 | Cursor, ZCode, and other agentskills.io-compatible runtimes | check your agent's skills directory convention; the skill has no platform-specific syntax |
 
-This README describes v3.5.0. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
+This README describes v3.5.1. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
 limitations, and the [Releases](https://github.com/dorukardahan/headless-relay/releases) page for
 published tags.
 
@@ -119,8 +119,8 @@ git clone --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude
 ```
 
 To pin a release instead, add `--branch <tag>` with a tag listed on the Releases page, for
-example `--branch v3.4.0`. **`--branch v3.5.0` needs the v3.5.0 release:** until that tag is
-published, the command fails with "Remote branch v3.5.0 not found".
+example `--branch v3.5.0`. **`--branch v3.5.1` needs the v3.5.1 release:** until that tag is
+published, the command fails with "Remote branch v3.5.1 not found".
 
 ## Requirements
 
@@ -142,7 +142,8 @@ At least one target-model CLI installed and authenticated:
   that xAI has open-sourced Grok Build and a source audit found the old whole-repo upload path gone.
   See [SECURITY.md](SECURITY.md)
 - `agy` (Google Antigravity CLI, the default Gemini lane) with a Google login.
-  Install: `curl -fsSL https://antigravity.google/cli/install.sh | bash`
+  Install: download Google's installer from <https://antigravity.google/cli/install.sh>, read it,
+  then run it with `bash install.sh`
 - `claude` (Claude Code), only usable as a TARGET when the orchestrator is first-party
   Claude Code; see the compliance gate in `SKILL.md`
 - Optional: `ffmpeg`, to re-encode clips before a video-understanding run
