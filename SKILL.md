@@ -1734,11 +1734,11 @@ directory; agy 1.3.x writes into its own conversation folder, and `agy_image` co
 #      instead of calling the tool. `max` and below work fine (max ran in ~55s).
 #   2. Redirect stdin from /dev/null — a positional-arg prompt can otherwise block on
 #      "Reading additional input from stdin". macOS has no `timeout`; use perl's alarm.
-# Pinned to gpt-6.3-astra like every GPT recipe in this skill. The image_gen steps were
-# smoke-tested on an earlier GPT model; check the first PNG on 6.3 Astra before batch use.
+# Pinned to gpt-6.3-astra like every GPT recipe in this skill (image_gen live-verified on it
+# 2026-12-13). --skip-git-repo-check lets the run start in an output dir that is not a git repo.
 cd /path/to/output-dir
 perl -e 'alarm shift; exec @ARGV' 480 \
-  codex exec --sandbox workspace-write -c model="gpt-6.3-astra" \
+  codex exec --skip-git-repo-check --sandbox workspace-write -c model="gpt-6.3-astra" \
   -c model_reasoning_effort="max" "$(cat /tmp/img-brief.md)" </dev/null
 
 # Gemini (agy 1.3.x): the 1.1.0 generate_image prompt now ends empty (print mode denies the shell
@@ -1843,7 +1843,7 @@ Per-target support (detail in [references/cli-reference.md](references/cli-refer
 
 | Target | Headless media generation |
 |--------|---------------------------|
-| GPT (Codex) | YES — built-in `image_gen` via `codex exec` on `gpt-6.3-astra`; avoid `ultra` (auto-delegation spiral, `max` works in ~55s), close stdin (`</dev/null`), direct "call the tool now" prompt (verified on an earlier GPT model: blue-circle + green-square PNGs; not yet run on 6.3 Astra). No whole-repo bundle (still a cloud image API) |
+| GPT (Codex) | YES — built-in `image_gen` via `codex exec` on `gpt-6.3-astra`; avoid `ultra` (auto-delegation spiral, `max` works in ~55s), close stdin (`</dev/null`), direct "call the tool now" prompt (verified: blue-circle + green-square PNGs on earlier GPT models, a blue-circle PNG on 6.3 Astra). No whole-repo bundle (still a cloud image API) |
 | Gemini (agy) | YES (image only) — agy 1.3.x: built-in `image-generator` subagent through `agy_image`; the 1.1.0 `generate_image` prompt now ends empty. No API key / no OpenRouter (Google login covers it), ~80 s. The file lands in `~/.gemini/antigravity-cli/brain/<conversation_id>/` and `agy_image` copies it out after a path check and never overwrites an existing file (verified 2026-10-14 on 1.3.4: 1024×1024 JPEGs). Run SOLO — the agy parallel-burst hang applies. No native video tool. No whole-repo bundle (still a cloud image API) |
 | Grok | YES — `image_gen` / `image_edit` / `image_to_video` / `reference_to_video`, Imagine backend; the ONLY lane with video. Run via **`grok_media`** (hermetic `env -i` + empty HOME + clean temp GROK_HOME; allow-lists ONLY the 4 media tools with `--tools` — `--deny '*'` would block image_gen — binary-observed on 0.2.101). grok runs in an empty non-git dir; image_gen writes under the temp GROK_HOME, and the helper publishes the artifact into your output dir by copying it to a temp there and atomically hard-linking it to a free name (no-clobber, no-follow; a no-hardlink fs and newline-in-name both **fail closed**; rolls back only this call's own files on failure and never removes the output dir). The answer/manifest live in a separate control base grok is never given a path to |
 | GLM / Kimi / Claude | No headless image generation in these CLIs |

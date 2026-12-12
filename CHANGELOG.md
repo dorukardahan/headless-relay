@@ -17,7 +17,8 @@ The GPT lane now uses one model: GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-1
 ### Verification and limits
 
 - codex-cli 0.177.4 (installed in a temporary prefix, Linux): `codex debug models` lists `gpt-6.3-astra` first, with a 272K context, `low` default and efforts `low` to `ultra` plus `persistent`. The 0.177.0 bundled catalog does not list it.
-- Not verified: a live `codex exec` answer on `gpt-6.3-astra`, because the test machine has no Codex CLI login, and the image recipe on 6.3 Astra. Its `image_gen` findings come from an earlier GPT model, and the recipe says to check the first PNG.
+- Live-verified 2026-12-13 on codex-cli 0.177.4 (Linux, ChatGPT login): the account's `codex debug models` lists `gpt-6.3-astra`; `codex exec` answered on it at `high` and `xhigh`, and the run header named `model: gpt-6.3-astra`. The image recipe made a 1254×1254 PNG with `image_gen` at `max`.
+- Image recipe: it now passes `--skip-git-repo-check`, because in an output dir that is not a git repo the run stopped at once with "Not inside a trusted directory". `references/cli-reference.md` notes that on a Linux host without unprivileged user namespaces the sandboxed copy into the output dir fails, and the file stays in `$CODEX_HOME/generated_images/`.
 
 ## [3.5.1] - 2026-12-11
 
