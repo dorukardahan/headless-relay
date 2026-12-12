@@ -119,7 +119,7 @@ Defaults the helpers use, and what one five-model council on a 25 KB review prom
 
 | Lane | Helper and default deadline | Observed |
 |------|-----------------------------|----------|
-| GPT | `lane_run 600 --stdin brief codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` (without the flag GPT-6.2 runs at `low`) | about 45 s per round at `high` reasoning |
+| GPT | `lane_run 600 --stdin brief codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` (the only GPT model; without the effort flag it runs at `low`) | about 45 s per round at `high` reasoning |
 | GLM | `glm_answer` (`opencode run --variant max`), 600 s per attempt (`HEADLESS_RELAY_GLM_TIMEOUT`), so up to twice that with the fallback | `opencode run` exited 0 with empty output after about 5.5 min; `zcode --prompt` answered in about 5.8 min; on a later check a broken OpenCode model failed in 1.1 s and the ZCode fallback answered in 8.0 s |
 | Fable council | `fable_relay`, `high`, 600 s; a $2 cap only with metered credentials | `high` answered a 7.4 KB benchmark review in 57 s (est. $0.22); two real 11-12 KB review prompts in 119 s and 97 s |
 | Fable deep | `fable_relay_deep`, 1200 s; a $5 cap only with metered credentials; narrow follow-ups only | the old `max` + `ultrathink` default on whole 18 to 26 KB briefs: one run hit the caller's 1,200 s deadline with no answer, the next took 1,958 s, 216K output tokens and an estimated $9.73; on the 7.4 KB benchmark it took 239 s (est. $1.05) |

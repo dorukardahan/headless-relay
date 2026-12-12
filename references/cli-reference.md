@@ -3,17 +3,15 @@
 Full per-CLI detail for `headless-relay`. Flags verified 2026-07-02 against installed
 binaries: opencode 1.14.31, claude (Claude Code) 2.1.198, zcode CLI 0.15.0 (ZCode desktop app
 3.2.2, recipes re-verified on app 3.3.3); GPT section re-verified 2026-07-10 on codex-cli
-0.144.0 (GPT-5.6 launch) and refreshed for GPT-6 Astra / Sol / Luna (Codex CLI ids; account
-access still gated — inspect `codex debug models` before pinning); Grok section re-verified 2026-07-08 on grok 0.2.91 (grok-4.5 launch),
+0.144.0 (GPT-5.6 launch); since 2026-12-13 the GPT lane uses only `gpt-6.3-astra` (codex-cli
+0.177.4+; check `codex debug models` on the account before use); Grok section re-verified 2026-07-08 on grok 0.2.91 (grok-4.5 launch),
 then re-assessed 2026-07-15 after xAI open-sourced Grok Build (source audit of commit
 `c68e39f`) — the whole-repo bundle is gone from source; the residuals are the two-root
 global-rule leak (Claude/Cursor compat from `$HOME` + grok's own `~/.grok/AGENTS.md`) and the
 unverifiable shipped binary, then re-verified 2026-08-14 on grok 1.0.3 (grok-4.6 became the CLI default 2026-08-12; all helper flags intact, live relay smoke green); Antigravity section verified
 2026-07-08 on agy 1.1.0 and refreshed 2026-09-21 on agy 1.1.1 (`agy models` listed Gemini 3.8 Flash as the current top Gemini Flash tier). 2026-10-09 refresh: opencode 1.18.35, zcode CLI 0.16.9 (ZCode app 3.14.5), grok 1.0.50 and agy
 1.1.x re-checked, plus a new [Video understanding](#video-understanding-watching-a-clip) section
-(which lanes can actually watch a local clip). 2026-11-20 model refresh: GPT-6.2 Astra / Sol
-(listed by `codex debug models` on codex-cli 0.171.0; `codex exec` answered on both at `high`
-and `xhigh`), Gemini 4 Carbon / Hydrogen /
+(which lanes can actually watch a local clip). 2026-11-20 model refresh: Gemini 4 Carbon / Hydrogen /
 Neon (Neon and Hydrogen answered print-mode probes on agy 1.5.13, where headless runs now start in
 Auto mode), Claude Sonnet 5.5 / Haiku 5.5
 CLI version gates, and Kimi K3.1 Pro. Flags drift — re-check `--help` when a command errors with
@@ -39,7 +37,7 @@ no argument is given (or the argument is `-`). If both are supplied, stdin is ap
 
 | Flag | Meaning |
 |------|---------|
-| `-m, --model <MODEL>` | Model id, e.g. `gpt-6.2-sol` / `gpt-6.2-astra` (or an older listed id such as `gpt-6-astra` or `gpt-5.6-sol` if the new ids are not on the account). Check with `codex debug models` (JSON catalog). Do not run `codex models` — that starts a session. Omit to use the `~/.codex/config.toml` default. |
+| `-m, --model <MODEL>` | Model id. This skill uses only `gpt-6.3-astra` and pins it on every call (`-m gpt-6.3-astra` or `-c model="gpt-6.3-astra"`), so the `~/.codex/config.toml` default never picks the model. Check with `codex debug models` (JSON catalog). Do not run `codex models` — that starts a session. |
 | `-c, --config <key=value>` | Override a config value (TOML). E.g. `-c model_reasoning_effort="ultra"`. |
 | `-s, --sandbox <MODE>` | `read-only` (default), `workspace-write`, `danger-full-access`. |
 | `--dangerously-bypass-approvals-and-sandbox` | No sandbox. EXTREMELY DANGEROUS; isolated containers only. |
@@ -77,7 +75,7 @@ approvals to `never`. For deterministic cross-machine behavior, pass explicit `-
 default, so `gh` / `git fetch` / `curl` fail unless you add the config override:
 
 ```bash
-codex exec --sandbox workspace-write \
+codex exec --sandbox workspace-write -c model="gpt-6.3-astra" \
   -c 'sandbox_workspace_write.network_access=true' "<task>"
 ```
 
@@ -92,53 +90,36 @@ and the files become readable.
   `--enable network_proxy`, an experimental feature in 0.167.2.
 
 For runs that read untrusted text with the network on, use
-`codex exec --enable network_proxy -c default_permissions="<profile>" -c approval_policy="never"`.
+`codex exec --enable network_proxy -c default_permissions="<profile>" -c approval_policy="never" -c model="gpt-6.3-astra"`.
 SKILL.md Scenario D has the profile. `codex sandbox --enable network_proxy -P <profile> -- <cmd>`
 tests a profile without a model call.
 
-Models, newest first:
+Model: **GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11)** is the only GPT model this
+skill uses. Every `codex exec` recipe pins it with `-c model="gpt-6.3-astra"`; do not substitute
+an older GPT id.
 
-- **GPT-6.2 Astra and Sol (2026-11-17).** `gpt-6.2-astra` is the most capable model, for the
-  hardest coding and research work; `gpt-6.2-sol` is the everyday coding and review model.
-  Codex added both to its bundled catalog in codex-cli 0.169.1, and in 0.171.0 `gpt-6.2-sol` is
-  the default catalog selection. Live-verified 2026-11-20 on 0.171.0: a `codex exec` probe
-  answered on both ids at `high` and `xhigh`. Older CLIs do not list them: codex-cli 0.144.1 lists only the
-  5.x ids. In the 0.171.0 bundled catalog both default to `low` effort and accept
-  `low | medium | high | xhigh | max | ultra`. The Codex context window is 500K for 6.2 Sol and
-  272K for 6.2 Astra; the API's 1.05M window is a different surface. In the API, unlike GPT-6
-  Sol/Luna, both 6.2 models reject `none` effort.
-- **GPT-6.1 Sol (2026-09-29) and GPT-6.1 Terra (2026-10-26):** `gpt-6.1-sol` (500K in the
-  0.171.0 Codex catalog) and `gpt-6.1-terra`, the cheaper middle tier. No GPT-6.1 Astra shipped.
-- **GPT-6 (Astra 2026-09-03; Sol and Luna 2026-09-22):** `gpt-6-astra`, `gpt-6-sol`,
-  `gpt-6-luna` (Luna has no `ultra` tier).
-
-The Codex ids are exactly those slugs. API access/pricing and ChatGPT subscription quotas are
-different surfaces. The GPT-5.6 family remains available:
-`gpt-5.6-sol` (high-capability, broader access), `gpt-5.6-terra` (balanced), `gpt-5.6-luna`
-(fast/affordable); `gpt-5.5` and `gpt-5.4` moved to legacy. Check enrollment with
-`codex debug models` (JSON catalog; `--bundled` skips refresh). Do **not** run
-`codex models`: on the 0.144 series that is not a catalog subcommand, so it starts an
-interactive session with the leftover words as the prompt. If the catalog JSON does not
-contain the desired GPT-6.x slug, that account or CLI version does not offer it — keep a
-listed fallback (an older 6.x id, or `gpt-5.6-sol`) instead of forcing an unlisted id.
-Reasoning effort ladder is `low | medium | high | xhigh | max | ultra` — `ultra` is
-"maximum reasoning with automatic task delegation" (codex may fan out its own subagents).
-GPT-6 Astra's documented API effort set is `low | medium | high | xhigh | max` (no `ultra`);
-GPT-6 Sol/Luna additionally accept `none` in the API, and the 6.2 models do not. Codex's
-`ultra` is a product tier with automatic delegation, not an API reasoning value. The public
-API's 1.05M context for GPT-6.x does **not** mean this CLI/account has a 1.05M window; check
-its live metadata.
-Two load-bearing notes, originally live-verified on 0.144.0 for the 5.6 family: those models
-DEFAULT TO `low` effort (the 0.171.0 catalog sets the same `low` default for 6.2 Astra/Sol,
-6.1 Sol/Terra and 6 Astra), so pass a catalog-listed model plus
-`-c model_reasoning_effort="high"` / `"xhigh"` / `"max"` explicitly for
-review-grade output; and the 0.142.x exec flag semantics are unchanged
-(`--ask-for-approval` still rejected, network still requires the `-c` override above).
+- **CLI version.** Codex added it to the bundled catalog in codex-cli 0.177.4 (it is not in
+  0.177.0 or older). On 0.177.4, `codex debug models` lists it first, with a 272K Codex context
+  window, `low` default effort and the efforts `low | medium | high | xhigh | max | ultra |
+  persistent`. The API context window is a different surface and does **not** tell you this
+  CLI/account's window.
+- **Account.** OpenAI rolls it out to ChatGPT Plus, Pro, Business, Edu and Enterprise in
+  Codex, and to the API as `gpt-6.3-astra`. Check enrollment with `codex debug models` (JSON
+  catalog). If the catalog JSON does not contain `gpt-6.3-astra`, update the CLI or skip the
+  GPT lane. Do **not** run `codex models`: on the 0.144 series that is not a catalog
+  subcommand, so it starts an interactive session with the leftover words as the prompt.
+- **Effort.** It DEFAULTS TO `low`, so every recipe passes
+  `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`. Use `xhigh` or `max` for
+  harder reviews. `ultra` is "maximum reasoning with automatic task delegation" (codex may fan
+  out its own subagents). `persistent` is the new Persistent mode, which can work on one request
+  for hours and uses substantially more tokens; never use it for a relay with a deadline.
+- The 0.142.x exec flag semantics are unchanged (`--ask-for-approval` still rejected, network
+  still requires the `-c` override above).
 
 Piping example (feed a `gh` log in, post the summary out):
 
 ```bash
-gh run view 123456 --log | codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" "summarize the failure in 5 bullets" | gh pr comment 789 --body-file -
+gh run view 123456 --log | codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" "summarize the failure in 5 bullets" | gh pr comment 789 --body-file -
 ```
 
 ## GLM via OpenCode — opencode run
@@ -1186,13 +1167,14 @@ default mode needs no `OPENAI_API_KEY`; a CLI fallback `scripts/image_gen.py` us
 `gpt-image-2`). It works headless via `codex exec` — verified 2026-07-10 on codex-cli 0.144.0,
 which generated a blue-circle PNG into the target dir. Output also mirrors to
 `~/.codex/generated_images/<session>/exec-<uuid>.png`.
-The copy-paste image pin below is the **tested** `gpt-5.6-sol`. Catalog presence of
-`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol` or the GPT-6 ids is not image-gen proof for those ids.
+The recipe below pins `gpt-6.3-astra`, like every GPT recipe in this skill. The findings below
+were bisected on an earlier GPT model on codex-cli 0.144.0; check the first PNG on 6.3 Astra before
+batch use.
 
 ```bash
 cd /path/to/output-dir
 perl -e 'alarm shift; exec @ARGV' 480 \
-  codex exec --sandbox workspace-write -c model="gpt-5.6-sol" \
+  codex exec --sandbox workspace-write -c model="gpt-6.3-astra" \
   -c model_reasoning_effort="max" \
   "Call your image_gen tool immediately — do not research docs, spawn subagents, or use any
    skill. Generate a <description>. Save it to the current directory as out.png. Print exactly:
@@ -1618,7 +1600,7 @@ structured output for the precise reason. When capturing a piped tool's exit thr
 | Codex behaves differently on another machine (writes/network that "shouldn't" work) | exec loads `~/.codex/config.toml`; `on-request` + auto-reviewer configs can escalate failed commands out of the sandbox | Pass explicit `--sandbox`/`-c` flags, or `--ignore-user-config` for reproducible runs |
 | Codex "network access restricted", `gh`/`curl` fail | `workspace-write` blocks network by default | Add `-c 'sandbox_workspace_write.network_access=true'` |
 | Codex stops with a clarifying question instead of reviewing | Default read-only sandbox blocked a command it needed | Escalate sandbox only as far as needed; or pre-fetch data into the prompt file |
-| Codex answer seems shallow on a 5.6 / 6.x model | GPT-5.6 and the GPT-6.x catalog entries default to LOW reasoning effort (codex-cli 0.167.2's local model cache lists `default_reasoning_level: low` for `gpt-6.2-astra` and `gpt-6.2-sol`; supported: low, medium, high, xhigh, max, ultra). The skill's answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` | Pass a listed model such as `-c model="gpt-6.2-sol"` (or `gpt-5.6-sol`) and `-c model_reasoning_effort="high"` / `"xhigh"` / `"max"` (or `"ultra"` on 5.6) explicitly (or pin it in config.toml) |
+| Codex answer seems shallow | `gpt-6.3-astra` defaults to LOW reasoning effort (the codex-cli 0.177.4 bundled catalog lists `default_reasoning_level: low`). The skill's answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` | Pass `-c model="gpt-6.3-astra"` and `-c model_reasoning_effort="high"` / `"xhigh"` / `"max"` explicitly (or pin both in config.toml) |
 | Prompt with backticks / `$` / newlines mangled or executed | Shell interpreted the inline `"…"` | Write to a file; feed via stdin, `--prompt-file`, or a quoted `"$(cat file)"` |
 | You ran an old, pre-2026-07-15 Grok Build in a real repo | Older versions bundled + uploaded the whole tracked repo + git history to xAI GCS (see the data-egress section above; the path is gone from source in the open-sourced release) | Follow [../SECURITY.md](../SECURITY.md) to check logs and rotate any exposed secrets |
 | "Is Grok read-only / local / safe?" | No — it's a cloud model like the others. The whole-repo upload is gone per the 2026-07-15 source audit; the global-rule leak and the unverifiable binary remain | Never present Grok as local; run it through `grok_relay`'s hermetic env-i + empty-HOME + clean-temp-GROK_HOME shape either way |
