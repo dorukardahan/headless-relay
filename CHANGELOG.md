@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-13
+
+The GPT lane now uses one model: GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11).
+
+### Changed
+
+- Every `codex exec` recipe pins `-c model="gpt-6.3-astra"`: the answer, stdin and Party Mode recipes, Scenario D (sandboxed and network-profile runs), `codex exec review`, the image recipe and the role-routing alias (`-m gpt-6.3-astra`). Before this, the answer recipes used whatever model `~/.codex/config.toml` selected, and the image recipe pinned `gpt-5.6-sol`.
+- GPT preflight: codex-cli 0.177.4 or newer, and `gpt-6.3-astra` must be in the account's `codex debug models` catalog. If it is not, the GPT lane is skipped. The old fallback ladder (6.2 Sol/Astra, then older 6.x ids, then `gpt-5.6-sol`) is removed, together with the other GPT model notes in SKILL.md, README and `references/`.
+- Effort table: GPT-6.3 Astra Xhigh (62, $2.74 per task) and Max (64, $6.13) from the Artificial Analysis free endpoint, read 2026-12-13. It has no High row and no end-to-end response times yet. The default stays `high`.
+- `references/cli-reference.md`: a new GPT-6.3 Astra note covering CLI version, account rollout, the 272K Codex context, `low` default effort and the new `persistent` effort, which can run for hours and must not be used in a relay with a deadline.
+- `scripts/regression-model-pins.sh` fails when a code line starting `codex exec` (other than `resume`) lacks the `gpt-6.3-astra` pin, or when SKILL.md, a reference or a script names any other GPT model id.
+
+### Verification and limits
+
+- codex-cli 0.177.4 (installed in a temporary prefix, Linux): `codex debug models` lists `gpt-6.3-astra` first, with a 272K context, `low` default and efforts `low` to `ultra` plus `persistent`. The 0.177.0 bundled catalog does not list it.
+- Not verified: a live `codex exec` answer on `gpt-6.3-astra`, because the test machine has no Codex CLI login, and the image recipe on 6.3 Astra. Its `image_gen` findings come from an earlier GPT model, and the recipe says to check the first PNG.
+
 ## [3.5.1] - 2026-12-11
 
 Documentation only; no helper, recipe or default changed.

@@ -96,7 +96,7 @@ try:
 except json.JSONDecodeError:
     print("skip: catalog was not JSON")
     sys.exit(0)
-# Schema (codex-cli 0.144): {"models": [{"slug": "gpt-5.6-sol", "priority": ..., ...}, ...]}
+# Schema (codex-cli 0.144): {"models": [{"slug": "gpt-6.3-astra", "priority": ..., ...}, ...]}
 # Take each model-entry slug (or id). Do not walk nested fields — that picks up
 # metadata values and drops short slugs such as o3.
 models = data.get("models") if isinstance(data, dict) else None

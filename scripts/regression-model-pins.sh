@@ -160,17 +160,19 @@ for f in README.md SKILL.md references/cli-reference.md; do
   ' "$ROOT/$f" || fail=1
 done
 
-# GPT answer recipes set the reasoning effort explicitly: without it, a user with no
-# model_reasoning_effort in config.toml gets the model default (low for GPT-6.2 on codex-cli 0.167.2).
+# GPT answer recipes pin the one GPT model and set the reasoning effort explicitly: without
+# the effort, a user with no model_reasoning_effort in config.toml gets the model default
+# (low for gpt-6.3-astra in the codex-cli 0.177.4 bundled catalog).
+GPT_MODEL='-c model="gpt-6.3-astra"'
 GPT_EFFORT='model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"'
 for want in \
-  "SKILL.md|codex exec -c $GPT_EFFORT \"your question here\"" \
-  "SKILL.md|codex exec -c $GPT_EFFORT < /tmp/handoff.md" \
-  "SKILL.md|lane_run 600 --stdin /tmp/handoff.md codex exec -c $GPT_EFFORT >" \
-  "references/party-mode.md|lane_run 600 --stdin brief codex exec -c $GPT_EFFORT" \
-  "references/role-routing.md|-c $GPT_EFFORT </dev/null" \
-  "SKILL.md|-c approval_policy=\"never\" -c $GPT_EFFORT" \
-  "SKILL.md|codex exec review -c $GPT_EFFORT --uncommitted"; do
+  "SKILL.md|codex exec $GPT_MODEL -c $GPT_EFFORT \"your question here\"" \
+  "SKILL.md|codex exec $GPT_MODEL -c $GPT_EFFORT < /tmp/handoff.md" \
+  "SKILL.md|lane_run 600 --stdin /tmp/handoff.md codex exec $GPT_MODEL -c $GPT_EFFORT >" \
+  "references/party-mode.md|lane_run 600 --stdin brief codex exec $GPT_MODEL -c $GPT_EFFORT" \
+  "references/role-routing.md|-m gpt-6.3-astra -c $GPT_EFFORT </dev/null" \
+  "SKILL.md|-c approval_policy=\"never\" $GPT_MODEL -c $GPT_EFFORT" \
+  "SKILL.md|codex exec review $GPT_MODEL -c $GPT_EFFORT --uncommitted"; do
   f=${want%%|*}; s=${want#*|}
   grep -qF -- "$s" "$ROOT/$f" || {
     echo "FAIL: $f lost the explicit GPT effort in: $s"
@@ -200,6 +202,45 @@ for f in SKILL.md references/cli-reference.md references/party-mode.md; do
     }
   ' "$ROOT/$f" || fail=1
 done
+
+# GPT-6.3 Astra is the only GPT model. Every code line that starts `codex exec` (answer,
+# review, sandboxed edit or image run; not `resume`, which keeps the session's model) must pin
+# it, and no other GPT model id may appear in the skill, its references or its scripts.
+for f in SKILL.md references/cli-reference.md references/party-mode.md references/role-routing.md; do
+  awk -v F="$f" '
+    { line[NR] = $0 }
+    END {
+      for (n = 1; n <= NR; n++) {
+        l = line[n]
+        if (l !~ /^[[:space:]]*(codex exec|lane_run [0-9]+ .*codex exec|perl .*codex exec)|\| codex exec |`codex exec -s /) continue
+        if (l ~ /codex exec resume/) continue
+        call = l
+        k = n
+        while (call ~ /\\$/ && k < n + 3) { k++; call = call " " line[k] }
+        if (call !~ /(model="gpt-6\.3-astra"|-m gpt-6\.3-astra)/) {
+          printf "FAIL: %s:%d codex exec recipe without the gpt-6.3-astra pin\n", F, n
+          rc = 1
+        }
+      }
+      exit rc
+    }
+  ' "$ROOT/$f" || fail=1
+done
+for f in "$ROOT/SKILL.md" "$ROOT"/references/*.md "$ROOT"/scripts/*.sh "$ROOT"/scripts/*.py; do
+  case "$f" in */scripts/regression-model-pins.sh) continue ;; esac
+  [ -f "$f" ] || continue
+  # -o lists every GPT id on a line, so a line naming 6.3 Astra next to an old id still fails.
+  other_gpt=$(grep -noE 'gpt-[0-9][a-z0-9.-]*[a-z0-9]' "$f" | grep -vE ':gpt-6\.3-astra$' || true)
+  if [ -n "$other_gpt" ]; then
+    echo "FAIL: ${f#"$ROOT"/} names a GPT model id other than gpt-6.3-astra:"
+    echo "$other_gpt"
+    fail=1
+  fi
+done
+grep -qF 'codex debug models` JSON catalog. If it is not listed, skip the GPT lane' "$ROOT/SKILL.md" || {
+  echo "FAIL: GPT preflight no longer requires gpt-6.3-astra in the account catalog"
+  fail=1
+}
 
 if [ "$fail" -eq 0 ]; then
   echo "OK: model-pin docs do not teach \`codex models\` as a catalog; print-model-catalog.sh is linked."

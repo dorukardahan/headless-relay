@@ -108,7 +108,7 @@ agent's skills directory:
 | Nous Research Hermes | `~/.hermes/skills/headless-relay/` (also scans `~/.agents/skills/`) |
 | Cursor, ZCode, and other agentskills.io-compatible runtimes | check your agent's skills directory convention; the skill has no platform-specific syntax |
 
-This README describes v3.5.1. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
+This README describes v3.6.0. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
 limitations, and the [Releases](https://github.com/dorukardahan/headless-relay/releases) page for
 published tags.
 
@@ -119,14 +119,15 @@ git clone --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude
 ```
 
 To pin a release instead, add `--branch <tag>` with a tag listed on the Releases page, for
-example `--branch v3.5.0`. **`--branch v3.5.1` needs the v3.5.1 release:** until that tag is
-published, the command fails with "Remote branch v3.5.1 not found".
+example `--branch v3.5.1`. **`--branch v3.6.0` needs the v3.6.0 release:** until that tag is
+published, the command fails with "Remote branch v3.6.0 not found".
 
 ## Requirements
 
 At least one target-model CLI installed and authenticated:
 
-- `codex` (OpenAI Codex CLI) with a ChatGPT plan or API key
+- `codex` (OpenAI Codex CLI) 0.177.4 or newer with a ChatGPT plan or API key. The GPT lane
+  uses only `gpt-6.3-astra`; if `codex debug models` does not list it, the lane is skipped
 - `opencode` with a Z.ai Coding Plan credential (the headless CLI in `~/.opencode/bin` is
   updated separately from the OpenCode desktop app), and/or the ZCode desktop app (its bundled
   `zcode` command works headlessly after a one-time setup; app 3.14.5 also needs a small
@@ -190,23 +191,24 @@ GLM-5.3 (`zai-coding-plan/glm-5.3`, launched that day, smoke-verified via openco
 (`claude -p --model claude-opus-5`). v3.1.1 then bounded the seatbelt grant to the credential's own
 directory, after seven review rounds (Codex, GPT 5.6 Sol, GLM 5.3) whose findings were each reproduced
 locally before being fixed. A 2026-09-21 docs refresh pins current example models:
-`gpt-6-astra` (Codex CLI id; fall back to `gpt-5.6-sol` if `codex debug models` does not list it — do not run `codex models`, that starts a session),
+`gpt-6-astra` (Codex CLI id; replaced by `gpt-6.3-astra` on 2026-12-13),
 `zai-coding-plan/glm-5.3` / `zai/glm-5.3` (ZCode recipes no longer default to GLM-5.2),
 `grok-4.7` (catalog-gated Grok helper opt-in; launched 2026-09-21),
 and `Gemini 3.8 Flash (High)` (live `agy models` on agy 1.1.1). CLIs drift fast, so re-verify
 flags when something errors.
 
-2026-09-24 model update: OpenAI's `gpt-6-sol` and `gpt-6-luna` join `gpt-6-astra` as
-catalog-gated Codex choices. Check `codex debug models` on **your own account** before using
-either id; the runnable examples keep `gpt-5.6-sol` for machines without a verified
-new-generation CLI catalog. Anthropic's `claude-opus-5-5` (released 2026-09-22) requires
+2026-12-13 model update (v3.6.0): the GPT lane uses only GPT-6.3 Astra (`gpt-6.3-astra`,
+released 2026-12-11). Every `codex exec` recipe pins it, including the image recipe, and the
+older GPT ids are no longer offered as fallbacks. It needs codex-cli 0.177.4+, whose bundled
+catalog lists it with a 272K context and `low` default effort, so the recipes keep passing
+`high` explicitly.
+
+2026-09-24 model update: Anthropic's `claude-opus-5-5` (released 2026-09-22) requires
 Claude Code **2.1.280+**. An installed 2.1.260 rejects it with HTTP 400, so do not assume
 `--model` means the requested model actually ran: verify `modelUsage` in the CLI's JSON result.
 Neither the local Claude Code installation nor subscription auth is changed by this docs update.
 
-2026-11-20 model refresh: OpenAI's `gpt-6.2-sol` and `gpt-6.2-astra` (2026-11-17) need
-codex-cli 0.169.1+ and stay catalog-gated like the earlier 6.x ids; GPT-6.1 Sol/Terra are
-documented too. Antigravity adds Gemini 4 Hydrogen and Neon (paid Pro/Ultra, `xhigh` effort) and
+2026-11-20 model refresh: Antigravity adds Gemini 4 Hydrogen and Neon (paid Pro/Ultra, `xhigh` effort) and
 Carbon (Ultra/Enterprise). The Claude lane notes the Sonnet 5.5, Haiku 5.5 and Fable 5.2 version
 gates and the safety-classifier fallback that can swap the served model. Kimi K3.1 Pro is
 documented, but the relay default stays `kimi-code/k3` until a K3.1 CLI alias is verified.
@@ -219,7 +221,7 @@ Claude and Fable calls run under `scripts/relay_run.py`: a deadline that kills t
 (124), a dollar cap only when the child bills metered credentials (none on a subscription login),
 a stream-json heartbeat, a list-price cost estimate per run, and isolation from CLAUDE.md,
 settings (including a user-level `language`), hooks and memory without `--bare`. Opus defaults to
-`xhigh`, every codex answer recipe passes `high` reasoning explicitly (GPT-6.2 otherwise runs at
+`xhigh`, every codex answer recipe passes `high` reasoning explicitly (GPT otherwise runs at
 `low`), and every agy recipe uses Gemini 4 Neon (High). `lane_run` and `glm_answer` bring the
 deadline and the empty-output rule to the other lanes, with one OpenCode-to-ZCode GLM fallback
 that runs ZCode in `plan` mode, never yolo.

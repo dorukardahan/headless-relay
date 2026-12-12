@@ -2,7 +2,7 @@
 name: headless-relay
 description: Headless handoff guide for running other AI models from inside an agent session (any Agent Skills runtime - Claude Code, Codex, Grok Build, Cursor, OpenClaw, Hermes). Covers GPT (codex exec), GLM (opencode run or zcode --prompt), Kimi K3 (native kimi -p), Grok (grok -p), Gemini (Antigravity agy -p), and Claude (claude -p or a subagent) - inline vs file prompts, parallel multi-model consensus, Party/Council Mode across every safely available built-in and custom lane, JSON output, session resume, image/video generation, video understanding (watching a clip), provider-terms compliance. Use for "ask codex", "ask GLM", "ask Kimi", "ask grok", "ask gemini", "ask Claude", "ask Fable", "second opinion", "cross-model review", "consensus", "party mode", "council mode", "ask everyone", "run all available models", "her şeyi dene", "hepsine sor", "compare models", "generate an image", "watch this video", "run headless", "ask another model".
 license: MIT. Complete terms in LICENSE.txt
-metadata: {"version": "3.5.1"}
+metadata: {"version": "3.6.0"}
 ---
 
 # headless-relay
@@ -576,7 +576,7 @@ substitute a different model to fill the gap.
 | Model | Binary check | Auth / plan check |
 |-------|--------------|-------------------|
 | Kimi K3 | `command -v kimi` AND `kimi --version` prints a bare version such as `2.1.1`. The archived Python `kimi-cli` prints `kimi, version 1.x` and cannot run this lane | `kimi doctor` validates configuration but not OAuth. Let the requested call fail once if the session is absent, then ask the user to run `kimi login`; never inspect or copy Kimi's token files |
-| GPT (Codex) | `command -v codex` | fails fast with an auth error when logged out (`codex login`). Pin only an id listed by this account's `codex debug models` JSON catalog: `gpt-6.2-sol` / `gpt-6.2-astra` (codex-cli 0.169.1+; older CLIs do not list them), then older listed 6.x ids (`gpt-6.1-sol`, `gpt-6-astra`, …); otherwise keep `-c model="gpt-5.6-sol"` if it is listed. Do not run `codex models` — on 0.144 that starts an interactive prompt. |
+| GPT (Codex) | `command -v codex`; `codex --version` is 0.177.4 or newer (older CLIs do not list `gpt-6.3-astra`) | fails fast with an auth error when logged out (`codex login`). The only GPT model in this skill is `gpt-6.3-astra`: every recipe pins it with `-c model="gpt-6.3-astra"`. Require that exact slug in this account's `codex debug models` JSON catalog. If it is not listed, skip the GPT lane; do not substitute an older GPT id. Do not run `codex models` — on 0.144 that starts an interactive prompt. |
 | GLM via OpenCode | `command -v opencode` AND `opencode --version` prints a version (an old CLI binary can be killed silently by macOS; the desktop app does not update it — see [references/cli-reference.md](references/cli-reference.md)) | `opencode auth list` shows a Z.AI credential |
 | GLM via ZCode | `command -v zcode` (add a PATH wrapper if only the app is installed) | `~/.zcode/cli/config.json` exists or `ZCODE_API_KEY` is set. `zcode login` is currently broken, and app 3.14.5 needs a small symlink shim before any call works (error `无法定位 CLI ZCode Built-in Provider Config`, "cannot locate the built-in provider config") — see [references/cli-reference.md](references/cli-reference.md) |
 | Grok | `command -v grok` | Run `grok models` (catalog fetch, no model turn). A model list proves the CLI authenticated, even with a stale "not authenticated" header, but it does **not** prove `grok-4.7` access: require an exact `grok-4.7` entry under `Available models:` before setting `GROK_RELAY_MODEL=grok-4.7` for either helper. Otherwise retain the 4.6 default only if the list has `grok-4.6`, or set `GROK_RELAY_MODEL=grok-4.5` if only 4.5 is listed. If none is listed, skip the Grok lane; never guess a pin. With no model list, follow [the auth ladder](references/cli-reference.md). |
@@ -996,18 +996,20 @@ list price, median end-to-end response time):
 | Claude Opus 5.5 `high` | 52 | $3.46 | 42 s | |
 | Claude Opus 5.5 `xhigh` | 58 | $6.05 | 132 s | **Opus via `claude_relay` / `fable_relay`** |
 | Claude Opus 5.5 `max` | 59 | $10.04 | 777 s | |
-| GPT-6.2 Astra `high` | 60 | $2.07 | 45 s | **codex recipes** (`HEADLESS_RELAY_GPT_EFFORT`) |
-| GPT-6.2 Astra `xhigh` | 62 | $2.52 | 99 s | |
-| GPT-6.2 Sol `high` | 55 | $0.56 | 40 s | **codex recipes** |
-| GPT-6.2 Sol `xhigh` | 56 | $0.65 | 95 s | |
+| GPT-6.3 Astra `high` | not listed yet | | | **codex recipes** (`HEADLESS_RELAY_GPT_EFFORT`) |
+| GPT-6.3 Astra `xhigh` | 62 | $2.74 | not listed | |
+| GPT-6.3 Astra `max` | 64 | $6.13 | not listed | |
 | Gemini 4 Neon `high` | 60 | $3.74 | 42 s | **`"Gemini 4 Neon (High)"`** in every agy recipe |
 | Gemini 4 Neon `xhigh` | 62 | $6.44 | 104 s | |
 | GLM-5.4 `max` | not listed yet | | | **`opencode run --variant max`** |
 
-- **GPT:** `high`. `xhigh` adds 1 to 2 points for about 2.2x the time. The codex recipes pass
+- **GPT:** `gpt-6.3-astra` at `high`. The GPT-6.3 Astra rows were read from the same endpoint
+  on 2026-12-13. It lists Low (43, $0.39), Xhigh and Max, no High row, and no end-to-end
+  response time for any model. The codex recipes pin `-c model="gpt-6.3-astra"` and pass
   `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`, because without it a user
-  with no `model_reasoning_effort` in `config.toml` gets the model's default, which codex-cli
-  0.167.2's local model cache lists as `low` for `gpt-6.2-astra` and `gpt-6.2-sol`.
+  with no `model_reasoning_effort` in `config.toml` gets the model's default, which the
+  codex-cli 0.177.4 bundled catalog lists as `low`. Set `HEADLESS_RELAY_GPT_EFFORT=xhigh` for a
+  harder review.
 - **Opus 5.5:** `xhigh`, 6 points above `high`; `max` adds 1 point for about 6x the time.
 - **GLM:** `--variant max` stays. Artificial Analysis has no GLM-5.4 entry yet (GLM-5.3 scores 32
   at max against 23 at low). On the Z.ai Coding Plan endpoint, GLM-5.4 with tools off, one or two
@@ -1246,9 +1248,10 @@ glm_answer() (
 ```
 
 ```bash
-# GPT (Codex) — default sandbox is read-only, no network. Effort is explicit: without it a user
-# with no model_reasoning_effort in config.toml gets the model default (low for GPT-6.2).
-codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" "your question here"
+# GPT (Codex) — default sandbox is read-only, no network. The model is pinned to gpt-6.3-astra,
+# the only GPT model this skill uses. Effort is explicit: without it a user with no
+# model_reasoning_effort in config.toml gets the model default (low for GPT-6.3 Astra).
+codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" "your question here"
 
 # GLM via OpenCode
 echo "your question here" | opencode run -m "zai-coding-plan/glm-5.4" --variant max
@@ -1281,7 +1284,7 @@ claude_relay -p "your question here"
 
 | Prompt shape | Form | Example |
 |--------------|------|---------|
-| Short, one line, no special chars | Inline argument or `echo … \|` | `codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" "is this regex safe?"` |
+| Short, one line, no special chars | Inline argument or `echo … \|` | `codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" "is this regex safe?"` |
 | Long, multi-line, or contains backticks / `$` / quotes / a diff | File + stdin | write `/tmp/handoff.md`, then `< /tmp/handoff.md` |
 | Programmatic content blocks | JSON flag | `grok --prompt-json '…'` — run it through the `grok_relay` shape (empty HOME + clean temp GROK_HOME + `GROK_AUTH_PATH`/`XAI_API_KEY` + `--deny '*'`); swap `-p "$1"` for `--prompt-json "$1"` in a copy of the helper |
 
@@ -1298,7 +1301,7 @@ Per-CLI stdin behavior:
 
 ```bash
 # Codex: reads stdin when no prompt arg is given (or when the arg is "-")
-codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" < /tmp/handoff.md
+codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" < /tmp/handoff.md
 
 # OpenCode: no stdin-redirect; pipe it
 cat /tmp/handoff.md | opencode run -m "zai-coding-plan/glm-5.4" --variant max
@@ -1374,7 +1377,7 @@ glm_answer /tmp/handoff.md > /tmp/ans-glm.md 2>/tmp/ans-glm.err &
 glm_pid=$!
 (export HEADLESS_RELAY_RECEIPT=/tmp/ans-fable.json; fable_relay /tmp/handoff.md --tools "" --strict-mcp-config) > /tmp/ans-fable.md 2>/tmp/ans-fable.err &
 fable_pid=$!
-lane_run 600 --stdin /tmp/handoff.md codex exec -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" > /tmp/ans-gpt.md 2>/tmp/ans-gpt.err &
+lane_run 600 --stdin /tmp/handoff.md codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" > /tmp/ans-gpt.md 2>/tmp/ans-gpt.err &
 gpt_pid=$!
 # Kimi: opt-in only, bounded file/deadline; preserve diagnostics and exact status.
 kimi_relay_file "/tmp/handoff.md" "$KIMI_MODEL" > /tmp/ans-kimi.md 2>/tmp/ans-kimi.err &
@@ -1588,7 +1591,7 @@ Only Codex needs special handling: its default sandbox blocks file writes AND th
 Sandbox and network are independent axes — enable both explicitly:
 
 ```bash
-codex exec --sandbox workspace-write \
+codex exec --sandbox workspace-write -c model="gpt-6.3-astra" \
   -c 'sandbox_workspace_write.network_access=true' \
   "review the uncommitted changes and flag correctness bugs"
 ```
@@ -1643,7 +1646,7 @@ mode = "full"
 
 ```bash
 codex exec --enable network_proxy -c default_permissions="review-net" \
-  -c approval_policy="never" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" \
+  -c approval_policy="never" -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" \
   "review PR 123 with gh pr diff and flag correctness bugs"
 ```
 
@@ -1705,7 +1708,7 @@ working directory. The fresh-directory `kimi_relay` helper is intentionally one-
 Use **Codex** for repo-diff review; its review affordance beats a hand-written prompt:
 
 ```bash
-codex exec review -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" --uncommitted   # staged + unstaged + untracked
+codex exec review -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" --uncommitted   # staged + unstaged + untracked
 ```
 
 Prefer Codex for repo review. `grok --check` runs Grok in the repo with its tools, so it reads
@@ -1731,12 +1734,11 @@ directory; agy 1.3.x writes into its own conversation folder, and `agy_image` co
 #      instead of calling the tool. `max` and below work fine (max ran in ~55s).
 #   2. Redirect stdin from /dev/null — a positional-arg prompt can otherwise block on
 #      "Reading additional input from stdin". macOS has no `timeout`; use perl's alarm.
-# Pin `gpt-5.6-sol` here: this image recipe was smoke-tested on that id.
-# `gpt-6.2-sol`, `gpt-6.2-astra` and the 6.1/6 ids are newer text/agent models,
-# not proof that this image_gen recipe works on them. Test that separately.
+# Pinned to gpt-6.3-astra like every GPT recipe in this skill. The image_gen steps were
+# smoke-tested on an earlier GPT model; check the first PNG on 6.3 Astra before batch use.
 cd /path/to/output-dir
 perl -e 'alarm shift; exec @ARGV' 480 \
-  codex exec --sandbox workspace-write -c model="gpt-5.6-sol" \
+  codex exec --sandbox workspace-write -c model="gpt-6.3-astra" \
   -c model_reasoning_effort="max" "$(cat /tmp/img-brief.md)" </dev/null
 
 # Gemini (agy 1.3.x): the 1.1.0 generate_image prompt now ends empty (print mode denies the shell
@@ -1841,7 +1843,7 @@ Per-target support (detail in [references/cli-reference.md](references/cli-refer
 
 | Target | Headless media generation |
 |--------|---------------------------|
-| GPT (Codex) | YES — built-in `image_gen` via `codex exec`; avoid `ultra` (auto-delegation spiral, `max` works in ~55s), close stdin (`</dev/null`), direct "call the tool now" prompt (verified: blue-circle + green-square PNGs). No whole-repo bundle (still a cloud image API) |
+| GPT (Codex) | YES — built-in `image_gen` via `codex exec` on `gpt-6.3-astra`; avoid `ultra` (auto-delegation spiral, `max` works in ~55s), close stdin (`</dev/null`), direct "call the tool now" prompt (verified on an earlier GPT model: blue-circle + green-square PNGs; not yet run on 6.3 Astra). No whole-repo bundle (still a cloud image API) |
 | Gemini (agy) | YES (image only) — agy 1.3.x: built-in `image-generator` subagent through `agy_image`; the 1.1.0 `generate_image` prompt now ends empty. No API key / no OpenRouter (Google login covers it), ~80 s. The file lands in `~/.gemini/antigravity-cli/brain/<conversation_id>/` and `agy_image` copies it out after a path check and never overwrites an existing file (verified 2026-10-14 on 1.3.4: 1024×1024 JPEGs). Run SOLO — the agy parallel-burst hang applies. No native video tool. No whole-repo bundle (still a cloud image API) |
 | Grok | YES — `image_gen` / `image_edit` / `image_to_video` / `reference_to_video`, Imagine backend; the ONLY lane with video. Run via **`grok_media`** (hermetic `env -i` + empty HOME + clean temp GROK_HOME; allow-lists ONLY the 4 media tools with `--tools` — `--deny '*'` would block image_gen — binary-observed on 0.2.101). grok runs in an empty non-git dir; image_gen writes under the temp GROK_HOME, and the helper publishes the artifact into your output dir by copying it to a temp there and atomically hard-linking it to a free name (no-clobber, no-follow; a no-hardlink fs and newline-in-name both **fail closed**; rolls back only this call's own files on failure and never removes the output dir). The answer/manifest live in a separate control base grok is never given a path to |
 | GLM / Kimi / Claude | No headless image generation in these CLIs |
@@ -1960,7 +1962,7 @@ while a same-provider second opinion should stay in-session as a subagent.
 | "Is the Grok lane read-only / local?" | No — Grok is a cloud model; your prompt goes to xAI. `grok_relay` keeps your other tools' config and grok's own globals out of the turn and denies tools, but never call it "read-only" or "local" |
 | Codex: `unexpected argument '--ask-for-approval'` | `codex exec` never prompts; drop the flag (Scenario D) |
 | Codex: "network access restricted" / `gh` fails | Add `--sandbox workspace-write -c 'sandbox_workspace_write.network_access=true'`. If the run reads untrusted text, use a permissions profile with a domain allowlist instead, because `--sandbox` replaces the profile's file denies (Scenario D) |
-| Codex answer seems shallow | GPT-6.2 (`gpt-6.2-astra`, `gpt-6.2-sol`) defaults to LOW reasoning effort (codex-cli 0.167.2's local model cache lists `default_reasoning_level: low`; GPT-5.6 did the same). The answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`; add it to any hand-written `codex exec` call |
+| Codex answer seems shallow | `gpt-6.3-astra` defaults to LOW reasoning effort (the codex-cli 0.177.4 bundled catalog lists `default_reasoning_level: low`). The answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`; add it, and `-c model="gpt-6.3-astra"`, to any hand-written `codex exec` call |
 | Prompt with backticks / `$` mangled or runs as a command | Use the file + stdin form, not inline `"…"` |
 | Grok stderr shows `AuthorizationRequired` / `Skipping MCP tool` but stdout arrives | Cosmetic startup noise — pipe `2>/dev/null` |
 | `grok models` prints "You are not authenticated." — but a model list appears right below it | Cosmetic: the header mirrors the expired cached token read at process start; the same call then refreshes the token and fetches the catalog. A model list in the output means Grok is **available** — do not skip the lane. Only "not authenticated" with NO model list is real (auth.json missing → `grok login`; auth.json present → one bounded real call decides). See the Grok availability ladder in [references/cli-reference.md](references/cli-reference.md). `--yolo` / `--always-approve` are permission flags, never an auth fix |
