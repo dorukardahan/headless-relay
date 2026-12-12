@@ -1166,15 +1166,22 @@ The Codex CLI ships a built-in `image_gen` tool (modes `generate` / `edit` / `ge
 default mode needs no `OPENAI_API_KEY`; a CLI fallback `scripts/image_gen.py` uses
 `gpt-image-2`). It works headless via `codex exec` — verified 2026-07-10 on codex-cli 0.144.0,
 which generated a blue-circle PNG into the target dir. Output also mirrors to
-`~/.codex/generated_images/<session>/exec-<uuid>.png`.
-The recipe below pins `gpt-6.3-astra`, like every GPT recipe in this skill. The findings below
-were bisected on an earlier GPT model on codex-cli 0.144.0; check the first PNG on 6.3 Astra before
-batch use.
+`$CODEX_HOME/generated_images/<session>/exec-<uuid>.png` (`~/.codex` by default).
+The recipe below pins `gpt-6.3-astra`, like every GPT recipe in this skill. Live-verified
+2026-12-13 on codex-cli 0.177.4 (Linux, ChatGPT login): `image_gen` on `gpt-6.3-astra` at `max`
+made a 1254×1254 PNG in about 80 s. The bisected findings below come from earlier GPT models.
+
+- **Outside a git repo, pass `--skip-git-repo-check`.** Without it the run stops at once with
+  "Not inside a trusted directory".
+- **The copy into the output dir is a sandboxed shell command.** On a Linux host without
+  unprivileged user namespaces, bubblewrap cannot start, `codex exec` rejects the escalation
+  request, and the file stays only in `$CODEX_HOME/generated_images/<session>/`. The final
+  `SAVED:` line then names that path; copy it out yourself.
 
 ```bash
 cd /path/to/output-dir
 perl -e 'alarm shift; exec @ARGV' 480 \
-  codex exec --sandbox workspace-write -c model="gpt-6.3-astra" \
+  codex exec --skip-git-repo-check --sandbox workspace-write -c model="gpt-6.3-astra" \
   -c model_reasoning_effort="max" \
   "Call your image_gen tool immediately — do not research docs, spawn subagents, or use any
    skill. Generate a <description>. Save it to the current directory as out.png. Print exactly:
