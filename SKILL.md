@@ -612,10 +612,24 @@ Rules:
   and offer K3.1 Pro instead; do not switch without consent.
   The K3.1 aliases come from the [model page](https://www.kimi.com/code/docs/en/kimi-code/models.html)
   and [kimi-code source](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/packages/oauth/src/managed-kimi-code.ts#L214-L216)
-  and are not yet live-verified. Confirm the selected variant in `/model` or skip it; never
-  switch speed tiers. A wrong alias can silently run K2.8 Preview without thinking.
-  Neither `kimi -p` JSONL nor the helper identifies the model that served the request.
+  and are not yet live-verified. A wrong alias can silently run K2.8 Preview without thinking.
   This override never changes GLM: retain the independent OpenCode Coding Plan model selection.
+- **Headless Kimi preflight**, including generic requests and Party Mode: run this Bash check
+  as one pipeline. Never display, log or save the raw JSON: `providers` can contain credentials.
+
+```bash
+(
+  set -o pipefail &&
+  aliases=$(kimi provider list --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.dumps(list(json.load(sys.stdin)["models"].keys())))' 2>/dev/null) &&
+  printf '%s\n' "$aliases"
+)
+```
+
+Run the lane only on success with the exact selected alias in the JSON array of `models` keys.
+Otherwise skip Kimi and report “alias missing” or “alias check failed”; never substitute another
+alias. Humans can use `/model` interactively. This [source-derived check](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/apps/kimi-code/src/cli/sub/provider.ts#L123-L135)
+is not live-verified. It shows only what is configured for the account, not entitlement or which
+model served a request. Neither `kimi -p` JSONL nor the helper reports the served model.
 
 ## Custom targets
 
@@ -1267,7 +1281,7 @@ zcode --mode plan --prompt "your question here"   # never the yolo default for a
 # Explicit K3 only, before Kimi Code Plan retirement (2026-12-18 20:00 UTC+8).
 kimi_relay "your question here" "kimi-code/k3"
 
-# Alternatives: run only the requested variant, after confirming its alias in /model.
+# Alternatives: run only the requested variant after the headless alias check above.
 # Kimi K3.1 Pro
 kimi_relay "your question here" "kimi-code/k3.1-pro"
 # Kimi K3.1 Pro Highspeed (about twice the quota)

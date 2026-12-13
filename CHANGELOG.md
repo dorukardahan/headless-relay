@@ -16,7 +16,8 @@
 
 ### Added
 
-- Native Kimi K3.1 Pro and optional K3.1 Pro Highspeed recipes. Check the exact alias in `/model` before use. Offline tests cover argument forwarding, not plan access.
+- Native Kimi K3.1 Pro and optional K3.1 Pro Highspeed recipes. Offline tests cover argument forwarding, not plan access.
+- Headless Kimi preflight checks only configured model alias keys, without exposing provider settings. Skip on failure or a missing exact alias; `/model` remains a human option.
 
 ## [3.6.0] - 2026-12-13
 

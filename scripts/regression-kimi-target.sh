@@ -67,6 +67,35 @@ need "references/cli-reference.md" 'kimi_relay "List changed files" "$KIMI_MODEL
 need "references/anthropic-terms.md" '| Moonshot AI (Kimi) |'
 need "references/custom-targets.md"  'built-in lanes (GPT, GLM, Kimi K3, Grok, Gemini, Claude)'
 
+# Pin the whole filter, not just the presence of a pipe. Never execute arbitrary docs
+# or a real provider command in this test: its unfiltered JSON can contain credentials.
+python3 -I - "$ROOT" <<'PY' || fail=1
+from pathlib import Path
+import re
+import sys
+
+safe = r'''```bash
+(
+  set -o pipefail &&
+  aliases=$(kimi provider list --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.dumps(list(json.load(sys.stdin)["models"].keys())))' 2>/dev/null) &&
+  printf '%s\n' "$aliases"
+)
+```'''
+failed = False
+for doc, heading in [('SKILL.md', '## Preflight:'), ('references/cli-reference.md', '## Kimi K3 —')]:
+    text = (Path(sys.argv[1]) / doc).read_text(encoding='utf-8')
+    section = text.partition(heading)[2].partition('\n## ')[0]
+    if safe not in section or len(re.findall(r'\bkimi\s+provider\s+list\s+--json\b', text)) != 1:
+        print(f'FAIL: {doc}: missing or unsafe Kimi alias filter')
+        failed = True
+    human = 'Humans can use `/model` interactively.'
+    if human not in section or re.search(r'/model\b', section.replace(human, '')) or re.search(
+            r'(?i)\b(?:confirm(?:ing)?|check)\s+(?:the selected variant|the requested variant|its alias)\s+in\s+`?/model\b', text):
+        print(f'FAIL: {doc}: /model is for humans, not headless Kimi preflight')
+        failed = True
+sys.exit(int(failed))
+PY
+
 # A Kimi user override must never turn into an OpenCode/GLM override. Keep the GLM examples fixed.
 if grep -E 'opencode run .*(-m|--model)[[:space:]]+.*(HEADLESS_RELAY_KIMI_MODEL|KIMI_MODEL|[Kk]imi|kimi-for-coding|moonshot)' \
     "$ROOT/SKILL.md" "$ROOT/references/cli-reference.md" >/dev/null 2>&1; then

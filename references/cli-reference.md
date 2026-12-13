@@ -234,9 +234,9 @@ Model routing order for headless-relay:
    retire from the Kimi Code Plan on **2026-12-18 20:00 UTC+8** (12:00 UTC). From then on,
    if either is selected (including via an override), do not invoke the helper. Report the
    retirement and offer K3.1 Pro; wait for consent before switching.
-2. For **Kimi K3.1 Pro**, confirm `kimi-code/k3.1-pro`; for **Kimi K3.1 Pro Highspeed**,
-   confirm `kimi-code/k3.1-pro-highspeed`. Check the requested variant in `/model` and use
-   only its verified native alias. If unavailable, skip it; do not retry on a different model.
+2. For **Kimi K3.1 Pro**, select `kimi-code/k3.1-pro`; for **Kimi K3.1 Pro Highspeed**,
+   select `kimi-code/k3.1-pro-highspeed`. Use the headless alias check below before running
+   the selected variant. Never substitute another alias.
 3. If the user names another native Kimi model alias, pass it verbatim.
 4. With no model named, use `HEADLESS_RELAY_KIMI_MODEL` if nonempty, otherwise `kimi-code/k3.1-pro`.
 
@@ -283,7 +283,25 @@ prefixes managed model IDs with `kimi-code/`. Do not pass bare IDs or the separa
 [platform API](https://platform.moonshot.ai/docs/models) IDs `kimi-k3.1-pro` and
 `kimi-k3.1-pro-highspeed` to `kimi -m`. The two K3.1 aliases above follow the model page and
 kimi-code source, but are not yet live-verified. A wrong alias can silently run K2.8 Preview
-without thinking. `/model` confirms the selection only. Neither the CLI's [print-mode JSONL](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/apps/kimi-code/src/cli/prompt-render.ts#L122-L236)
+without thinking. Use the headless alias check below for every selection, including the default,
+overrides and Party Mode. Humans can use `/model` interactively.
+
+This Bash check is based on [kimi-code source](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/apps/kimi-code/src/cli/sub/provider.ts#L123-L135)
+and is not live-verified. Run it as one pipeline: never display, log or save the raw JSON,
+since `providers` can contain credentials.
+
+```bash
+(
+  set -o pipefail &&
+  aliases=$(kimi provider list --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.dumps(list(json.load(sys.stdin)["models"].keys())))' 2>/dev/null) &&
+  printf '%s\n' "$aliases"
+)
+```
+
+Run the lane only on success with the exact selected alias in the JSON array of `models` keys.
+Otherwise skip Kimi and report “alias missing” or “alias check failed”; never substitute another
+alias. A match proves only that the alias is configured for the account, not entitlement.
+Neither the CLI's [print-mode JSONL](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/apps/kimi-code/src/cli/prompt-render.ts#L122-L236)
 nor the helper reports which model served the request.
 Both variants require thinking (`low | high | max`, Kimi Code default `high`). Highspeed
 uses about twice the quota. These are alternatives in one lane, not two council votes.
@@ -1636,7 +1654,7 @@ structured output for the precise reason. When capturing a piped tool's exit thr
 | Kimi rejects K3 with an entitlement error | The current membership tier does not expose native K3 | Report the exact error and let the user choose another native alias, e.g. `kimi-code/kimi-for-coding`; never silently substitute GLM or OpenCode Go |
 | Kimi `-p` modifies files during a review | Print mode uses `auto` permissions and cannot combine with `--plan` | Pass the diff/file text in the prompt; only grant repo access after static Kimi permission rules are suitable |
 | Kimi: `Invalid value for --output-format: Output format is only supported for print UI` | The archived Python `kimi-cli` (`kimi, version 1.x`) is first on PATH; its `-p` is only the prompt text | Install the Kimi Code CLI (`@moonshot-ai/kimi-code`) and make its `kimi` resolve first |
-| Kimi logs in but has no coding quota | The free Adagio plan includes no Kimi Code access | Use a paid membership, or configure a metered Open Platform API key with `/login`; then check the model aliases with `kimi provider list --json` before passing one |
+| Kimi logs in but has no coding quota | The free Adagio plan includes no Kimi Code access | Use a paid membership, or configure a metered Open Platform API key with `/login`; then use the [filtered alias check](#kimi-k3--kimi-print-mode) before passing an alias |
 | `kimi-relay: refusing: [Errno 3] No such process` after every macOS run, real exit status hidden | Older relay: macOS answers ESRCH from `getpgid` and EPERM from `killpg` for the exited-but-unreaped leader | Update the skill; the fixed helper proves ownership with `waitid(WNOWAIT)` and accepts EPERM only when no live member remains |
 | Kimi `-p` remains alive after the answer | Background tasks/subagents keep print mode alive by default | Bound the shell/tool call; if the user wants one-turn behavior, they may set `print_background_mode = "exit"` in their Kimi config |
 | Kimi works manually but automation is rejected/suspended | Kimi Code subscriptions are limited to personal interactive use | Keep native OAuth relays user-triggered; use metered Kimi Platform credentials for cron, batch, or services |
