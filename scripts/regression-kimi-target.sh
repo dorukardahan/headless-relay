@@ -67,25 +67,18 @@ need "references/cli-reference.md" 'kimi_relay "List changed files" "$KIMI_MODEL
 need "references/anthropic-terms.md" '| Moonshot AI (Kimi) |'
 need "references/custom-targets.md"  'built-in lanes (GPT, GLM, Kimi K3, Grok, Gemini, Claude)'
 
-# Pin the whole filter, not just the presence of a pipe. Never execute arbitrary docs
-# or a real provider command in this test: its unfiltered JSON can contain credentials.
+# Only the pinned snippet runs, in a private PATH with a synthetic Kimi CLI.
+python3 -I "$ROOT/scripts/test-kimi-preflight.py" || fail=1
 python3 -I - "$ROOT" <<'PY' || fail=1
 from pathlib import Path
 import re
 import sys
 
-safe = r'''```bash
-(
-  set -o pipefail &&
-  aliases=$(kimi provider list --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.dumps(list(json.load(sys.stdin)["models"].keys())))' 2>/dev/null) &&
-  printf '%s\n' "$aliases"
-)
-```'''
 failed = False
 for doc, heading in [('SKILL.md', '## Preflight:'), ('references/cli-reference.md', '## Kimi K3 —')]:
     text = (Path(sys.argv[1]) / doc).read_text(encoding='utf-8')
     section = text.partition(heading)[2].partition('\n## ')[0]
-    if safe not in section or len(re.findall(r'\bkimi\s+provider\s+list\s+--json\b', text)) != 1:
+    if 'kimi provider list --json' not in section or len(re.findall(r'\bkimi\s+provider\s+list\s+--json\b', text)) != 1:
         print(f'FAIL: {doc}: missing or unsafe Kimi alias filter')
         failed = True
     human = 'Humans can use `/model` interactively.'

@@ -293,8 +293,8 @@ since `providers` can contain credentials.
 ```bash
 (
   set -o pipefail &&
-  aliases=$(kimi provider list --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.dumps(list(json.load(sys.stdin)["models"].keys())))' 2>/dev/null) &&
-  printf '%s\n' "$aliases"
+  kimi_aliases=$(kimi provider list --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.dumps(list(json.load(sys.stdin)["models"].keys())))' 2>/dev/null) &&
+  printf '%s\n' "$kimi_aliases"
 )
 ```
 
