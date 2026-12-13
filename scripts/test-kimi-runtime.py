@@ -80,7 +80,7 @@ class KimiRuntime(unittest.TestCase):
                 self.assertTrue(row['skills_absolute'])
                 self.assertTrue(row['skills_empty'])
                 self.assertEqual(row['args'][row['args'].index('-p') + 1], 'literal $x `cmd`\nsecond line')
-                self.assertEqual(row['args'][row['args'].index('-m') + 1], 'kimi-code/k3')
+                self.assertEqual(row['args'][row['args'].index('-m') + 1], 'kimi-code/k3.1-pro')
                 self.assertEqual(row['home'], str(self.home))
                 self.assertFalse(Path(row['cwd']).exists())
 
@@ -201,11 +201,11 @@ sys.exit(module.main())
                                         cwd=self.work, capture_output=True, timeout=6)
                 self.assertEqual(result.returncode, 128 + sig, result.stderr)
 
-    def test_explicit_k31_variants_override_generic_model(self):
-        for alias in ('kimi-code/k3.1-pro', 'kimi-code/k3.1-pro-highspeed'):
+    def test_explicit_kimi_alias_overrides_generic_model(self):
+        for alias in ('kimi-code/k3', 'kimi-code/k3.1-pro', 'kimi-code/k3.1-pro-highspeed'):
             with self.subTest(alias=alias):
                 result = self.run_helper(args=['prompt', alias],
-                                         env={'HEADLESS_RELAY_KIMI_MODEL': 'kimi-code/k3'})
+                                         env={'HEADLESS_RELAY_KIMI_MODEL': 'other/model'})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 args = json.loads(self.record.read_text())['args']
                 self.assertEqual(args[args.index('-m') + 1], alias)
@@ -220,7 +220,8 @@ sys.exit(module.main())
         self.assertFalse(Path(row['cwd']).exists())
         result = self.run_helper(env={'HEADLESS_RELAY_KIMI_MODEL': 'other/model'})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('other/model', json.loads(self.record.read_text())['args'])
+        args = json.loads(self.record.read_text())['args']
+        self.assertEqual(args[args.index('-m') + 1], 'other/model')
 
     def test_prompt_file_route_bounds_before_cli_launch(self):
         # A large source file must be rejected before entering any argv payload.

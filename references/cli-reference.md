@@ -221,7 +221,7 @@ not the built-in Kimi lane here.
 | Flag | Meaning |
 |------|---------|
 | `-p, --prompt <text>` | Run one prompt non-interactively; Assistant text goes to stdout, thinking/tool progress to stderr. |
-| `-m, --model <alias>` | Select a configured model alias for this invocation. Native K3 is `kimi-code/k3`. |
+| `-m, --model <alias>` | Select a configured model alias for this invocation. The relay default is `kimi-code/k3.1-pro`. |
 | `--output-format <text\|stream-json>` | Human-readable text or JSONL messages; only valid with `-p`. |
 | `-c, --continue` | Continue the latest session for the current working directory. |
 | `-S, --session [id]` | Resume a known session id (or open a picker when no id is supplied). |
@@ -230,12 +230,15 @@ not the built-in Kimi lane here.
 
 Model routing order for headless-relay:
 
-1. Treat an explicit "K3" or "Kimi K3" request as native `kimi-code/k3`.
+1. An explicit "K3" or "Kimi K3" means `kimi-code/k3`, never K3.1 Pro. K3 and K3 256K
+   retire from the Kimi Code Plan on **2026-12-18 20:00 UTC+8** (12:00 UTC). From then on,
+   if either is selected (including via an override), do not invoke the helper. Report the
+   retirement and offer K3.1 Pro; wait for consent before switching.
 2. For **Kimi K3.1 Pro**, confirm `kimi-code/k3.1-pro`; for **Kimi K3.1 Pro Highspeed**,
    confirm `kimi-code/k3.1-pro-highspeed`. Check the requested variant in `/model` and use
    only its verified native alias. If unavailable, skip it; do not retry on a different model.
 3. If the user names another native Kimi model alias, pass it verbatim.
-4. With no model named, honor `HEADLESS_RELAY_KIMI_MODEL`, otherwise use `kimi-code/k3`.
+4. With no model named, use `HEADLESS_RELAY_KIMI_MODEL` if nonempty, otherwise `kimi-code/k3.1-pro`.
 
 For text-review handoffs, first define `kimi_relay` from [SKILL.md](../SKILL.md) and set
 `HEADLESS_RELAY_ROOT` to the absolute installed skill directory, keeping `scripts/kimi_relay.py`
@@ -257,20 +260,20 @@ skip Kimi. Native CLI/config behavior varies by version: the original contributi
 0.27.0; this helper's regression evidence uses synthetic CLIs, not live inference or egress.
 
 ```bash
-# Explicit K3 means the exact native alias, regardless of the generic relay override.
+# Explicit K3 only, before Kimi Code Plan retirement (2026-12-18 20:00 UTC+8).
 kimi_relay "your question here" "kimi-code/k3"
 
 # Generic "ask Kimi" with no model named honors the configured override.
-KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
+KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"
 kimi_relay "your question here" "$KIMI_MODEL"
 
 # Bounded regular-file input: the adapter refuses >32 KiB before any prompt argv.
 kimi_relay_file "/tmp/handoff.md" "$KIMI_MODEL"
 ```
 
-The official aliases currently include `kimi-code/k3`, `kimi-code/kimi-for-coding`, and
-`kimi-code/kimi-for-coding-highspeed`; availability depends on the membership tier. Do not pass
-the API-only id `k3`, the OpenCode selector `kimi-for-coding/k3`, or Claude Code's special
+Other native aliases include `kimi-code/kimi-for-coding` and `kimi-code/kimi-for-coding-highspeed`;
+availability depends on the membership tier. Do not pass the bare ID `k3`, the OpenCode
+selector `kimi-for-coding/k3`, or Claude Code's special
 `k3[1m]` syntax to native `kimi -m`. K3 defaults to `high` reasoning; CLI 0.27.0 has no headless
 reasoning-effort flag.
 
@@ -278,14 +281,17 @@ reasoning-effort flag.
 are `k3.1-pro` and `k3.1-pro-highspeed`. The [native CLI](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/packages/oauth/src/managed-kimi-code.ts#L214-L216)
 prefixes managed model IDs with `kimi-code/`. Do not pass bare IDs or the separate
 [platform API](https://platform.moonshot.ai/docs/models) IDs `kimi-k3.1-pro` and
-`kimi-k3.1-pro-highspeed` to `kimi -m`. A mistyped ID can silently select K2.8 Preview.
+`kimi-k3.1-pro-highspeed` to `kimi -m`. The two K3.1 aliases above follow the model page and
+kimi-code source, but are not yet live-verified. A wrong alias can silently run K2.8 Preview
+without thinking. `/model` confirms the selection only. Neither the CLI's [print-mode JSONL](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/apps/kimi-code/src/cli/prompt-render.ts#L122-L236)
+nor the helper reports which model served the request.
 Both variants require thinking (`low | high | max`, Kimi Code default `high`). Highspeed
 uses about twice the quota. These are alternatives in one lane, not two council votes.
 
 Structured output is JSONL, not a single result object:
 
 ```bash
-KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
+KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"
 kimi_relay "List changed files" "$KIMI_MODEL" stream-json > /tmp/kimi-run.jsonl
 ```
 
@@ -1592,7 +1598,7 @@ before parsing because the official CLI documents message roles but does not pro
 single final-result field:
 
 ```bash
-KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
+KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"
 if kimi_relay "summarize the change" "$KIMI_MODEL" stream-json > /tmp/kimi-run.jsonl; then
   sed -n '1,20p' /tmp/kimi-run.jsonl
 fi

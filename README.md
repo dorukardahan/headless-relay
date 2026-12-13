@@ -10,7 +10,7 @@ juggling: it drives the AI tools you already have, with the logins you already u
 
 It works in any coding agent that reads Agent Skills and can run shell commands: Claude
 Code, OpenAI Codex CLI, xAI Grok, Cursor, OpenClaw, Nous Research Hermes and friends.
-Six model lanes ship ready to use (GPT, GLM, Kimi K3, Grok, Gemini, Claude), and you can plug in your
+Six model lanes ship ready to use (GPT, GLM, Kimi, Grok, Gemini, Claude), and you can plug in your
 own, including local models running through Ollama, LM Studio, or Apple MLX. Installation
 is a single `git clone`; everything else on this page is detail for when you need it.
 
@@ -33,7 +33,7 @@ that current Grok versions automatically upload your entire repository.
 ## What it can do
 
 - **Second opinions**: hand a diff, a bug, a PR review, or a design question to GPT, GLM,
-  Kimi K3, Grok, Gemini, or Claude
+  Kimi, Grok, Gemini, or Claude
 - **Consensus**: send the same prompt to several models in parallel and compare answers
 - **Party / Council Mode**: explicitly ask every safely available built-in and custom lane the
   same canonical user brief, including independent native subagents for same-provider lanes;
@@ -134,9 +134,9 @@ At least one target-model CLI installed and authenticated:
   `zcode` command works headlessly after a one-time setup; app 3.14.5 also needs a small
   symlink shim, see `references/cli-reference.md`)
 - `kimi` (Kimi Code CLI) with its own Kimi Code device-code OAuth (`kimi login`). This login is
-  independent of OpenCode/Z.AI auth. Kimi K3 remains the default. For Kimi K3.1 Pro or
-  Kimi K3.1 Pro Highspeed, [confirm the native alias](references/cli-reference.md#kimi-k3--kimi-print-mode)
-  for the requested variant first.
+  independent of OpenCode/Z.AI auth. The relay defaults to `kimi-code/k3.1-pro` unless you name
+  a model or set `HEADLESS_RELAY_KIMI_MODEL`. [Confirm the native alias](references/cli-reference.md#kimi-k3--kimi-print-mode)
+  before use.
   Requires Python 3/POSIX `waitid(WNOWAIT)` and an absolute `HEADLESS_RELAY_ROOT` pointing at the
   whole installed skill directory. **Opt-in agentic lane, not a sandbox:** global MCP/hooks,
   inherited environment, instructions and real-home session/log retention remain active.
@@ -206,6 +206,8 @@ shipped it in the bundled catalog ([openai/codex#67276](https://github.com/opena
 Even 0.177.1 ran it via the refreshed account catalog. The bundled catalog (0.177.3 onward)
 lists a 272K context and `low` effort; a refreshed account catalog listed `medium` on 2026-12-13.
 Answer recipes explicitly request `high` unless overridden, so neither default decides the effort.
+The Kimi default is now K3.1 Pro because [K3 and K3 256K retire from the Kimi Code Plan](https://www.kimi.com/code/docs/en/kimi-code/models.html)
+on 2026-12-18 20:00 UTC+8 (12:00 UTC). Highspeed remains opt-in. Explicit K3 requests are never silently upgraded.
 
 2026-09-24 model update: Anthropic's `claude-opus-5-5` (released 2026-09-22) requires
 Claude Code **2.1.280+**. An installed 2.1.260 rejects it with HTTP 400, so do not assume
@@ -214,7 +216,8 @@ Neither the local Claude Code installation nor subscription auth is changed by t
 
 2026-11-20 model refresh: Antigravity adds Gemini 4 Hydrogen and Neon (paid Pro/Ultra, `xhigh` effort) and
 Carbon (Ultra/Enterprise). The Claude lane notes the Sonnet 5.5, Haiku 5.5 and Fable 5.2 version
-gates and the safety-classifier fallback that can swap the served model.
+gates and the safety-classifier fallback that can swap the served model. Kimi K3.1 Pro is
+documented, but the relay default stays `kimi-code/k3` until a K3.1 CLI alias is verified.
 
 v3.5.0 makes the council lanes finish near each other without losing findings. `fable_relay`
 runs Fable 5.2 at `high` without `ultrathink` (a benchmark, two real review prompts and the
