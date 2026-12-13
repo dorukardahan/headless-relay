@@ -10,7 +10,7 @@ juggling: it drives the AI tools you already have, with the logins you already u
 
 It works in any coding agent that reads Agent Skills and can run shell commands: Claude
 Code, OpenAI Codex CLI, xAI Grok, Cursor, OpenClaw, Nous Research Hermes and friends.
-Six model lanes ship ready to use (GPT, GLM, Kimi K3, Grok, Gemini, Claude), and you can plug in your
+Six model lanes ship ready to use (GPT, GLM, Kimi, Grok, Gemini, Claude), and you can plug in your
 own, including local models running through Ollama, LM Studio, or Apple MLX. Installation
 is a single `git clone`; everything else on this page is detail for when you need it.
 
@@ -33,7 +33,7 @@ that current Grok versions automatically upload your entire repository.
 ## What it can do
 
 - **Second opinions**: hand a diff, a bug, a PR review, or a design question to GPT, GLM,
-  Kimi K3, Grok, Gemini, or Claude
+  Kimi, Grok, Gemini, or Claude
 - **Consensus**: send the same prompt to several models in parallel and compare answers
 - **Party / Council Mode**: explicitly ask every safely available built-in and custom lane the
   same canonical user brief, including independent native subagents for same-provider lanes;
@@ -108,7 +108,7 @@ agent's skills directory:
 | Nous Research Hermes | `~/.hermes/skills/headless-relay/` (also scans `~/.agents/skills/`) |
 | Cursor, ZCode, and other agentskills.io-compatible runtimes | check your agent's skills directory convention; the skill has no platform-specific syntax |
 
-This README describes v3.6.0. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
+This README describes v3.6.1. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
 limitations, and the [Releases](https://github.com/dorukardahan/headless-relay/releases) page for
 published tags.
 
@@ -119,21 +119,24 @@ git clone --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude
 ```
 
 To pin a release instead, add `--branch <tag>` with a tag listed on the Releases page, for
-example `--branch v3.5.1`. **`--branch v3.6.0` needs the v3.6.0 release:** until that tag is
-published, the command fails with "Remote branch v3.6.0 not found".
+example `--branch v3.6.0`. **`--branch v3.6.1` needs the v3.6.1 release:** until that tag is
+published, the command fails with "Remote branch v3.6.1 not found".
 
 ## Requirements
 
 At least one target-model CLI installed and authenticated:
 
-- `codex` (OpenAI Codex CLI) 0.177.4 or newer with a ChatGPT plan or API key. The GPT lane
-  uses only `gpt-6.3-astra`; if `codex debug models` does not list it, the lane is skipped
+- `codex` (OpenAI Codex CLI) with a ChatGPT plan or API key. Check the account's
+  `codex debug models` JSON catalog, not the CLI version. If `gpt-6.3-astra` is absent,
+  skip the GPT lane; there is no older-model fallback.
 - `opencode` with a Z.ai Coding Plan credential (the headless CLI in `~/.opencode/bin` is
   updated separately from the OpenCode desktop app), and/or the ZCode desktop app (its bundled
   `zcode` command works headlessly after a one-time setup; app 3.14.5 also needs a small
   symlink shim, see `references/cli-reference.md`)
 - `kimi` (Kimi Code CLI) with its own Kimi Code device-code OAuth (`kimi login`). This login is
-  independent of OpenCode/Z.AI auth; the default relay model is Kimi K3 and can be overridden.
+  independent of OpenCode/Z.AI auth. The relay defaults to `kimi-code/k3.1-pro` unless you name
+  a model or set `HEADLESS_RELAY_KIMI_MODEL`. [Confirm the native alias](references/cli-reference.md#kimi-k3--kimi-print-mode)
+  before use.
   Requires Python 3/POSIX `waitid(WNOWAIT)` and an absolute `HEADLESS_RELAY_ROOT` pointing at the
   whole installed skill directory. **Opt-in agentic lane, not a sandbox:** global MCP/hooks,
   inherited environment, instructions and real-home session/log retention remain active.
@@ -197,11 +200,14 @@ locally before being fixed. A 2026-09-21 docs refresh pins current example model
 and `Gemini 3.8 Flash (High)` (live `agy models` on agy 1.1.1). CLIs drift fast, so re-verify
 flags when something errors.
 
-2026-12-13 model update (v3.6.0): the GPT lane uses only GPT-6.3 Astra (`gpt-6.3-astra`,
-released 2026-12-11). Every `codex exec` recipe pins it, including the image recipe, and the
-older GPT ids are no longer offered as fallbacks. It needs codex-cli 0.177.4+, whose bundled
-catalog lists it with a 272K context and `low` default effort, so the recipes keep passing
-`high` explicitly.
+2026-12-13 correction (v3.6.1): every `codex exec` recipe pins GPT-6.3 Astra
+(`gpt-6.3-astra`), including the image recipe. The [0.177.3 release](https://github.com/openai/codex/releases/tag/rust-v0.177.3)
+shipped it in the bundled catalog ([openai/codex#67276](https://github.com/openai/codex/pull/67276)).
+Even 0.177.1 ran it via the refreshed account catalog. The bundled catalog (0.177.3 onward)
+lists a 272K context and `low` effort; a refreshed account catalog listed `medium` on 2026-12-13.
+Answer recipes explicitly request `high` unless overridden, so neither default decides the effort.
+The Kimi default is now K3.1 Pro because [K3 and K3 256K retire from the Kimi Code Plan](https://www.kimi.com/code/docs/en/kimi-code/models.html)
+on 2026-12-18 20:00 UTC+8 (12:00 UTC). Highspeed remains opt-in. Explicit K3 requests are never silently upgraded.
 
 2026-09-24 model update: Anthropic's `claude-opus-5-5` (released 2026-09-22) requires
 Claude Code **2.1.280+**. An installed 2.1.260 rejects it with HTTP 400, so do not assume

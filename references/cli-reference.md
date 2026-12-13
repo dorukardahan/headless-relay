@@ -3,8 +3,9 @@
 Full per-CLI detail for `headless-relay`. Flags verified 2026-07-02 against installed
 binaries: opencode 1.14.31, claude (Claude Code) 2.1.198, zcode CLI 0.15.0 (ZCode desktop app
 3.2.2, recipes re-verified on app 3.3.3); GPT section re-verified 2026-07-10 on codex-cli
-0.144.0 (GPT-5.6 launch); since 2026-12-13 the GPT lane uses only `gpt-6.3-astra` (codex-cli
-0.177.4+; check `codex debug models` on the account before use); Grok section re-verified 2026-07-08 on grok 0.2.91 (grok-4.5 launch),
+0.144.0 (GPT-5.6 launch). As of v3.6.1, the GPT lane still requires `gpt-6.3-astra` in the
+account's `codex debug models` JSON catalog, not a particular CLI version. Grok section re-verified
+2026-07-08 on grok 0.2.91 (grok-4.5 launch),
 then re-assessed 2026-07-15 after xAI open-sourced Grok Build (source audit of commit
 `c68e39f`) — the whole-repo bundle is gone from source; the residuals are the two-root
 global-rule leak (Claude/Cursor compat from `$HOME` + grok's own `~/.grok/AGENTS.md`) and the
@@ -98,17 +99,20 @@ Model: **GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11)** is the only GPT 
 skill uses. Every `codex exec` recipe pins it with `-c model="gpt-6.3-astra"`; do not substitute
 an older GPT id.
 
-- **CLI version.** Codex added it to the bundled catalog in codex-cli 0.177.4 (it is not in
-  0.177.0 or older). On 0.177.4, `codex debug models` lists it first, with a 272K Codex context
-  window, `low` default effort and the efforts `low | medium | high | xhigh | max | ultra |
-  persistent`. The API context window is a different surface and does **not** tell you this
-  CLI/account's window.
+- **Bundled vs refreshed catalog.** [openai/codex#67276](https://github.com/openai/codex/pull/67276)
+  added Astra to `models.json`, shipped in [codex-cli 0.177.3](https://github.com/openai/codex/releases/tag/rust-v0.177.3).
+  On 0.177.1, `codex debug models --bundled` lacked it, but the refreshed account catalog
+  listed it and a pinned text run succeeded. The 2026-12-13 Linux text and image runs used
+  codex-cli 0.177.4. The bundled catalog lists a 272K Codex context and the efforts
+  `low | medium | high | xhigh | max | ultra | persistent`. The API window does not establish
+  this CLI/account's window.
 - **Account.** OpenAI rolls it out to ChatGPT Plus, Pro, Business, Edu and Enterprise in
   Codex, and to the API as `gpt-6.3-astra`. Check enrollment with `codex debug models` (JSON
-  catalog). If the catalog JSON does not contain `gpt-6.3-astra`, update the CLI or skip the
+  catalog). If the catalog JSON does not contain `gpt-6.3-astra`, skip the
   GPT lane. Do **not** run `codex models`: on the 0.144 series that is not a catalog
   subcommand, so it starts an interactive session with the leftover words as the prompt.
-- **Effort.** It DEFAULTS TO `low`, so every recipe passes
+- **Effort.** The bundled catalog (from the 0.177.3 release) lists `low`; a refreshed account
+  catalog listed `medium` on 2026-12-13. Runtime precedence was not tested. Answer recipes pass
   `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`. Use `xhigh` or `max` for
   harder reviews. `ultra` is "maximum reasoning with automatic task delegation" (codex may fan
   out its own subagents). `persistent` is the new Persistent mode, which can work on one request
@@ -217,7 +221,7 @@ not the built-in Kimi lane here.
 | Flag | Meaning |
 |------|---------|
 | `-p, --prompt <text>` | Run one prompt non-interactively; Assistant text goes to stdout, thinking/tool progress to stderr. |
-| `-m, --model <alias>` | Select a configured model alias for this invocation. Native K3 is `kimi-code/k3`. |
+| `-m, --model <alias>` | Select a configured model alias for this invocation. The relay default is `kimi-code/k3.1-pro`. |
 | `--output-format <text\|stream-json>` | Human-readable text or JSONL messages; only valid with `-p`. |
 | `-c, --continue` | Continue the latest session for the current working directory. |
 | `-S, --session [id]` | Resume a known session id (or open a picker when no id is supplied). |
@@ -226,10 +230,15 @@ not the built-in Kimi lane here.
 
 Model routing order for headless-relay:
 
-1. Treat an explicit "K3" or "Kimi K3" request as native `kimi-code/k3`.
-2. If the user names a different native Kimi model alias, pass that alias verbatim.
-3. With no model named, honor the relay-specific `HEADLESS_RELAY_KIMI_MODEL` variable.
-4. Otherwise default to native K3, `kimi-code/k3`.
+1. An explicit "K3" or "Kimi K3" means `kimi-code/k3`, never K3.1 Pro. K3 and K3 256K
+   retire from the Kimi Code Plan on **2026-12-18 20:00 UTC+8** (12:00 UTC). From then on,
+   if either is selected (including via an override), do not invoke the helper. Report the
+   retirement and offer K3.1 Pro; wait for consent before switching.
+2. For **Kimi K3.1 Pro**, select `kimi-code/k3.1-pro`; for **Kimi K3.1 Pro Highspeed**,
+   select `kimi-code/k3.1-pro-highspeed`. Use the headless alias check below before running
+   the selected variant. Never substitute another alias.
+3. If the user names another native Kimi model alias, pass it verbatim.
+4. With no model named, use `HEADLESS_RELAY_KIMI_MODEL` if nonempty, otherwise `kimi-code/k3.1-pro`.
 
 For text-review handoffs, first define `kimi_relay` from [SKILL.md](../SKILL.md) and set
 `HEADLESS_RELAY_ROOT` to the absolute installed skill directory, keeping `scripts/kimi_relay.py`
@@ -251,38 +260,56 @@ skip Kimi. Native CLI/config behavior varies by version: the original contributi
 0.27.0; this helper's regression evidence uses synthetic CLIs, not live inference or egress.
 
 ```bash
-# Explicit K3 means the exact native alias, regardless of the generic relay override.
+# Explicit K3 only, before Kimi Code Plan retirement (2026-12-18 20:00 UTC+8).
 kimi_relay "your question here" "kimi-code/k3"
 
 # Generic "ask Kimi" with no model named honors the configured override.
-KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
+KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"
 kimi_relay "your question here" "$KIMI_MODEL"
 
 # Bounded regular-file input: the adapter refuses >32 KiB before any prompt argv.
 kimi_relay_file "/tmp/handoff.md" "$KIMI_MODEL"
 ```
 
-The official aliases currently include `kimi-code/k3`, `kimi-code/kimi-for-coding`, and
-`kimi-code/kimi-for-coding-highspeed`; availability depends on the membership tier. Do not pass
-the API-only id `k3`, the OpenCode selector `kimi-for-coding/k3`, or Claude Code's special
+Other native aliases include `kimi-code/kimi-for-coding` and `kimi-code/kimi-for-coding-highspeed`;
+availability depends on the membership tier. Do not pass the bare ID `k3`, the OpenCode
+selector `kimi-for-coding/k3`, or Claude Code's special
 `k3[1m]` syntax to native `kimi -m`. K3 defaults to `high` reasoning; CLI 0.27.0 has no headless
 reasoning-effort flag.
 
-**K3.1 Pro (2026-10-23).** Kimi Code's newest model, with API model ids `k3.1-pro` and
-`k3.1-pro-highspeed` (same model, about 2–3× faster, about 2× quota). It runs in thinking mode
-only (effort `low | high | max`, default `high`); a request with thinking off is rejected. Per
-the [model page](https://www.kimi.com/code/docs/en/kimi-code/models.html), `kimi-for-coding` is
-now K2.8 Preview, `kimi-for-coding-highspeed` is K2.7 Code Highspeed, and `k3-256k` is a 256K
-variant of K3. The CLI docs do not publish a native `kimi-code/…` alias for K3.1 Pro: select it
-with `/model` once, then pass the alias your own config shows. Do not construct one by hand,
-because the same page warns that a mistyped model id falls back to K2.8 Preview without thinking
-instead of failing. The relay default stays `kimi-code/k3` until a K3.1 alias is verified on a
-real login.
+**K3.1 Pro and Highspeed.** The [Kimi Code model IDs](https://www.kimi.com/code/docs/en/kimi-code/models.html)
+are `k3.1-pro` and `k3.1-pro-highspeed`. The [native CLI](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/packages/oauth/src/managed-kimi-code.ts#L214-L216)
+prefixes managed model IDs with `kimi-code/`. Do not pass bare IDs or the separate
+[platform API](https://platform.moonshot.ai/docs/models) IDs `kimi-k3.1-pro` and
+`kimi-k3.1-pro-highspeed` to `kimi -m`. The two K3.1 aliases above follow the model page and
+kimi-code source, but are not yet live-verified. A wrong alias can silently run K2.8 Preview
+without thinking. Use the headless alias check below for every selection, including the default,
+overrides and Party Mode. Humans can use `/model` interactively.
+
+This Bash check is based on [kimi-code source](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/apps/kimi-code/src/cli/sub/provider.ts#L123-L135)
+and is not live-verified. Run it as one pipeline: never display, log or save the raw JSON,
+since `providers` can contain credentials.
+
+```bash
+(
+  set -o pipefail &&
+  kimi_aliases=$(kimi provider list --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.dumps(list(json.load(sys.stdin)["models"].keys())))' 2>/dev/null) &&
+  printf '%s\n' "$kimi_aliases"
+)
+```
+
+Run the lane only on success with the exact selected alias in the JSON array of `models` keys.
+Otherwise skip Kimi and report “alias missing” or “alias check failed”; never substitute another
+alias. A match proves only that the alias is configured for the account, not entitlement.
+Neither the CLI's [print-mode JSONL](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/apps/kimi-code/src/cli/prompt-render.ts#L122-L236)
+nor the helper reports which model served the request.
+Both variants require thinking (`low | high | max`, Kimi Code default `high`). Highspeed
+uses about twice the quota. These are alternatives in one lane, not two council votes.
 
 Structured output is JSONL, not a single result object:
 
 ```bash
-KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
+KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"
 kimi_relay "List changed files" "$KIMI_MODEL" stream-json > /tmp/kimi-run.jsonl
 ```
 
@@ -1589,7 +1616,7 @@ before parsing because the official CLI documents message roles but does not pro
 single final-result field:
 
 ```bash
-KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
+KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"
 if kimi_relay "summarize the change" "$KIMI_MODEL" stream-json > /tmp/kimi-run.jsonl; then
   sed -n '1,20p' /tmp/kimi-run.jsonl
 fi
@@ -1607,7 +1634,7 @@ structured output for the precise reason. When capturing a piped tool's exit thr
 | Codex behaves differently on another machine (writes/network that "shouldn't" work) | exec loads `~/.codex/config.toml`; `on-request` + auto-reviewer configs can escalate failed commands out of the sandbox | Pass explicit `--sandbox`/`-c` flags, or `--ignore-user-config` for reproducible runs |
 | Codex "network access restricted", `gh`/`curl` fail | `workspace-write` blocks network by default | Add `-c 'sandbox_workspace_write.network_access=true'` |
 | Codex stops with a clarifying question instead of reviewing | Default read-only sandbox blocked a command it needed | Escalate sandbox only as far as needed; or pre-fetch data into the prompt file |
-| Codex answer seems shallow | `gpt-6.3-astra` defaults to LOW reasoning effort (the codex-cli 0.177.4 bundled catalog lists `default_reasoning_level: low`). The skill's answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` | Pass `-c model="gpt-6.3-astra"` and `-c model_reasoning_effort="high"` / `"xhigh"` / `"max"` explicitly (or pin both in config.toml) |
+| Codex answer seems shallow | For `gpt-6.3-astra`, the bundled catalog (from the 0.177.3 release) lists `low`; a refreshed account catalog showed `medium` on 2026-12-13. The skill's answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` | Pass `-c model="gpt-6.3-astra"` and `-c model_reasoning_effort="high"` / `"xhigh"` / `"max"` explicitly (or pin both in config.toml) |
 | Prompt with backticks / `$` / newlines mangled or executed | Shell interpreted the inline `"…"` | Write to a file; feed via stdin, `--prompt-file`, or a quoted `"$(cat file)"` |
 | You ran an old, pre-2026-07-15 Grok Build in a real repo | Older versions bundled + uploaded the whole tracked repo + git history to xAI GCS (see the data-egress section above; the path is gone from source in the open-sourced release) | Follow [../SECURITY.md](../SECURITY.md) to check logs and rotate any exposed secrets |
 | "Is Grok read-only / local / safe?" | No — it's a cloud model like the others. The whole-repo upload is gone per the 2026-07-15 source audit; the global-rule leak and the unverifiable binary remain | Never present Grok as local; run it through `grok_relay`'s hermetic env-i + empty-HOME + clean-temp-GROK_HOME shape either way |
@@ -1627,7 +1654,7 @@ structured output for the precise reason. When capturing a piped tool's exit thr
 | Kimi rejects K3 with an entitlement error | The current membership tier does not expose native K3 | Report the exact error and let the user choose another native alias, e.g. `kimi-code/kimi-for-coding`; never silently substitute GLM or OpenCode Go |
 | Kimi `-p` modifies files during a review | Print mode uses `auto` permissions and cannot combine with `--plan` | Pass the diff/file text in the prompt; only grant repo access after static Kimi permission rules are suitable |
 | Kimi: `Invalid value for --output-format: Output format is only supported for print UI` | The archived Python `kimi-cli` (`kimi, version 1.x`) is first on PATH; its `-p` is only the prompt text | Install the Kimi Code CLI (`@moonshot-ai/kimi-code`) and make its `kimi` resolve first |
-| Kimi logs in but has no coding quota | The free Adagio plan includes no Kimi Code access | Use a paid membership, or configure a metered Open Platform API key with `/login`; then check the model aliases with `kimi provider list --json` before passing one |
+| Kimi logs in but has no coding quota | The free Adagio plan includes no Kimi Code access | Use a paid membership, or configure a metered Open Platform API key with `/login`; then use the [filtered alias check](#kimi-k3--kimi-print-mode) before passing an alias |
 | `kimi-relay: refusing: [Errno 3] No such process` after every macOS run, real exit status hidden | Older relay: macOS answers ESRCH from `getpgid` and EPERM from `killpg` for the exited-but-unreaped leader | Update the skill; the fixed helper proves ownership with `waitid(WNOWAIT)` and accepts EPERM only when no live member remains |
 | Kimi `-p` remains alive after the answer | Background tasks/subagents keep print mode alive by default | Bound the shell/tool call; if the user wants one-turn behavior, they may set `print_background_mode = "exit"` in their Kimi config |
 | Kimi works manually but automation is rejected/suspended | Kimi Code subscriptions are limited to personal interactive use | Keep native OAuth relays user-triggered; use metered Kimi Platform credentials for cron, batch, or services |

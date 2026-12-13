@@ -93,7 +93,7 @@ def main():
     if not 1 <= len(args) <= 3:
         print('kimi-relay: usage: [--inline|--file] PROMPT_OR_FILE [MODEL] [text|stream-json]', file=sys.stderr)
         return 2
-    model = (args[1] if len(args) > 1 else '') or os.environ.get('HEADLESS_RELAY_KIMI_MODEL') or 'kimi-code/k3'
+    model = (args[1] if len(args) > 1 else '') or os.environ.get('HEADLESS_RELAY_KIMI_MODEL') or 'kimi-code/k3.1-pro'
     output = (args[2] if len(args) > 2 else '') or 'text'
     limit = os.environ.get('HEADLESS_RELAY_KIMI_TIMEOUT_SECONDS', '600')
     if output not in ('text', 'stream-json') or not re.fullmatch(r'[0-9]+', limit) or len(limit) > 9 or int(limit) == 0:

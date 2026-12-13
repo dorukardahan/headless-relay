@@ -24,11 +24,23 @@ need() { # file substring
 
 # The single-quoted values below are literal documentation anchors, not shell expressions.
 need "README.md"                   "Six model lanes ship ready to use"
-need "README.md"                   "Kimi K3"
+need "README.md"                   'The relay defaults to `kimi-code/k3.1-pro`'
 need "SKILL.md"                    "## The six targets"
-need "SKILL.md"                    '| Kimi K3 | `kimi` (Kimi Code CLI) | `kimi -p` |'
+need "SKILL.md"                    '| Kimi K3.1 Pro (default) / K3.1 Pro Highspeed / K3 | `kimi` (Kimi Code CLI) | `kimi -p` |'
+for alias in kimi-code/k3.1-pro kimi-code/k3.1-pro-highspeed; do
+  need "SKILL.md" "kimi_relay \"your question here\" \"$alias\""
+  need "references/cli-reference.md" "\`$alias\`"
+done
 need "SKILL.md"                    "Kimi OAuth and OpenCode/Z.AI auth are separate"
-need "SKILL.md"                    'KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"'
+need "scripts/kimi_relay.py"        "or 'kimi-code/k3.1-pro'"
+for doc in SKILL.md references/cli-reference.md; do
+  need "$doc" 'KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"'
+  need "$doc" '2026-12-18 20:00 UTC+8'
+  if grep -F 'HEADLESS_RELAY_KIMI_MODEL:-' "$ROOT/$doc" | grep -vF 'HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}' >/dev/null; then
+    echo "FAIL: inconsistent Kimi default in $doc"
+    fail=1
+  fi
+done
 need "SKILL.md"                    'kimi_relay() ('
 need "SKILL.md"                    'kimi_relay "your question here" "kimi-code/k3"'
 need "SKILL.md"                    'For a generic "ask Kimi" request with no model named, use the configured override:'
@@ -54,6 +66,28 @@ need "references/cli-reference.md" 'kimi_relay "List changed files" "$KIMI_MODEL
 
 need "references/anthropic-terms.md" '| Moonshot AI (Kimi) |'
 need "references/custom-targets.md"  'built-in lanes (GPT, GLM, Kimi K3, Grok, Gemini, Claude)'
+
+# Only the pinned snippet runs, in a private PATH with a synthetic Kimi CLI.
+python3 -I "$ROOT/scripts/test-kimi-preflight.py" || fail=1
+python3 -I - "$ROOT" <<'PY' || fail=1
+from pathlib import Path
+import re
+import sys
+
+failed = False
+for doc, heading in [('SKILL.md', '## Preflight:'), ('references/cli-reference.md', '## Kimi K3 —')]:
+    text = (Path(sys.argv[1]) / doc).read_text(encoding='utf-8')
+    section = text.partition(heading)[2].partition('\n## ')[0]
+    if 'kimi provider list --json' not in section or len(re.findall(r'\bkimi\s+provider\s+list\s+--json\b', text)) != 1:
+        print(f'FAIL: {doc}: missing or unsafe Kimi alias filter')
+        failed = True
+    human = 'Humans can use `/model` interactively.'
+    if human not in section or re.search(r'/model\b', section.replace(human, '')) or re.search(
+            r'(?i)\b(?:confirm(?:ing)?|check)\s+(?:the selected variant|the requested variant|its alias)\s+in\s+`?/model\b', text):
+        print(f'FAIL: {doc}: /model is for humans, not headless Kimi preflight')
+        failed = True
+sys.exit(int(failed))
+PY
 
 # A Kimi user override must never turn into an OpenCode/GLM override. Keep the GLM examples fixed.
 if grep -E 'opencode run .*(-m|--model)[[:space:]]+.*(HEADLESS_RELAY_KIMI_MODEL|KIMI_MODEL|[Kk]imi|kimi-for-coding|moonshot)' \

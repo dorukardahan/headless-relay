@@ -1,8 +1,8 @@
 ---
 name: headless-relay
-description: Headless handoff guide for running other AI models from inside an agent session (any Agent Skills runtime - Claude Code, Codex, Grok Build, Cursor, OpenClaw, Hermes). Covers GPT (codex exec), GLM (opencode run or zcode --prompt), Kimi K3 (native kimi -p), Grok (grok -p), Gemini (Antigravity agy -p), and Claude (claude -p or a subagent) - inline vs file prompts, parallel multi-model consensus, Party/Council Mode across every safely available built-in and custom lane, JSON output, session resume, image/video generation, video understanding (watching a clip), provider-terms compliance. Use for "ask codex", "ask GLM", "ask Kimi", "ask grok", "ask gemini", "ask Claude", "ask Fable", "second opinion", "cross-model review", "consensus", "party mode", "council mode", "ask everyone", "run all available models", "her şeyi dene", "hepsine sor", "compare models", "generate an image", "watch this video", "run headless", "ask another model".
+description: Headless handoff guide for running other AI models from inside an agent session (any Agent Skills runtime - Claude Code, Codex, Grok Build, Cursor, OpenClaw, Hermes). Covers GPT (codex exec), GLM (opencode run or zcode --prompt), Kimi K3.1 Pro (default), K3.1 Pro Highspeed and K3 (native kimi -p), Grok (grok -p), Gemini (Antigravity agy -p), and Claude (claude -p or a subagent) - inline vs file prompts, parallel multi-model consensus, Party/Council Mode across every safely available built-in and custom lane, JSON output, session resume, image/video generation, video understanding (watching a clip), provider-terms compliance. Use for "ask codex", "ask GLM", "ask Kimi", "ask grok", "ask gemini", "ask Claude", "ask Fable", "second opinion", "cross-model review", "consensus", "party mode", "council mode", "ask everyone", "run all available models", "her şeyi dene", "hepsine sor", "compare models", "generate an image", "watch this video", "run headless", "ask another model".
 license: MIT. Complete terms in LICENSE.txt
-metadata: {"version": "3.6.0"}
+metadata: {"version": "3.6.1"}
 ---
 
 # headless-relay
@@ -19,7 +19,7 @@ the answer back. Follow these patterns exactly.
 |--------|-----|----------------------|-------------|
 | GPT | `codex` (OpenAI Codex CLI) | `codex exec` | ChatGPT plan or OpenAI API key (`codex login`) |
 | GLM | `opencode`, or `zcode` (ships inside the ZCode desktop app) | `opencode run` / `zcode --prompt` | Z.ai Coding Plan (API key or ZCode app login) |
-| Kimi K3 | `kimi` (Kimi Code CLI) | `kimi -p` | Kimi membership through native device-code OAuth (`kimi login`) |
+| Kimi K3.1 Pro (default) / K3.1 Pro Highspeed / K3 | `kimi` (Kimi Code CLI) | `kimi -p` | Kimi membership through native device-code OAuth (`kimi login`) |
 | Grok | `grok` (xAI Grok Build) | `grok -p` — via the `grok_relay` helper (empty `HOME` + clean temp `GROK_HOME` so it can't read your other tools' config or grok's own global rules; see the next section) | SuperGrok (`grok login`) or `XAI_API_KEY` |
 | Gemini | `agy` (Google Antigravity CLI; the standalone Gemini CLI is not a drop-in lane, see [references/cli-reference.md](references/cli-reference.md)) | `agy -p` / `--print` | Google account via the Antigravity app/CLI |
 | Claude | `claude` (Claude Code) | `claude -p`, or the harness's native subagent | Anthropic auth of the current session |
@@ -575,8 +575,8 @@ substitute a different model to fill the gap.
 
 | Model | Binary check | Auth / plan check |
 |-------|--------------|-------------------|
-| Kimi K3 | `command -v kimi` AND `kimi --version` prints a bare version such as `2.1.1`. The archived Python `kimi-cli` prints `kimi, version 1.x` and cannot run this lane | `kimi doctor` validates configuration but not OAuth. Let the requested call fail once if the session is absent, then ask the user to run `kimi login`; never inspect or copy Kimi's token files |
-| GPT (Codex) | `command -v codex`; `codex --version` is 0.177.4 or newer (older CLIs do not list `gpt-6.3-astra`) | fails fast with an auth error when logged out (`codex login`). The only GPT model in this skill is `gpt-6.3-astra`: every recipe pins it with `-c model="gpt-6.3-astra"`. Require that exact slug in this account's `codex debug models` JSON catalog. If it is not listed, skip the GPT lane; do not substitute an older GPT id. Do not run `codex models` — on 0.144 that starts an interactive prompt. |
+| Kimi K3.1 Pro (default) / K3.1 Pro Highspeed / K3 | `command -v kimi` AND `kimi --version` prints a bare version such as `2.1.1`. The archived Python `kimi-cli` prints `kimi, version 1.x` and cannot run this lane | `kimi doctor` validates configuration but not OAuth. Let the requested call fail once if the session is absent, then ask the user to run `kimi login`; never inspect or copy Kimi's token files |
+| GPT (Codex) | `command -v codex` | fails fast with an auth error when logged out (`codex login`). The only GPT model in this skill is `gpt-6.3-astra`: every recipe pins it with `-c model="gpt-6.3-astra"`. Require that exact slug in this account's `codex debug models` JSON catalog. If it is not listed, skip the GPT lane; do not substitute an older GPT id. Bundled since the 0.177.3 release; older CLIs can get it from the refreshed account catalog (seen on 0.177.1). Do not run `codex models` — on 0.144 that starts an interactive prompt. |
 | GLM via OpenCode | `command -v opencode` AND `opencode --version` prints a version (an old CLI binary can be killed silently by macOS; the desktop app does not update it — see [references/cli-reference.md](references/cli-reference.md)) | `opencode auth list` shows a Z.AI credential |
 | GLM via ZCode | `command -v zcode` (add a PATH wrapper if only the app is installed) | `~/.zcode/cli/config.json` exists or `ZCODE_API_KEY` is set. `zcode login` is currently broken, and app 3.14.5 needs a small symlink shim before any call works (error `无法定位 CLI ZCode Built-in Provider Config`, "cannot locate the built-in provider config") — see [references/cli-reference.md](references/cli-reference.md) |
 | Grok | `command -v grok` | Run `grok models` (catalog fetch, no model turn). A model list proves the CLI authenticated, even with a stale "not authenticated" header, but it does **not** prove `grok-4.7` access: require an exact `grok-4.7` entry under `Available models:` before setting `GROK_RELAY_MODEL=grok-4.7` for either helper. Otherwise retain the 4.6 default only if the list has `grok-4.6`, or set `GROK_RELAY_MODEL=grok-4.5` if only 4.5 is listed. If none is listed, skip the Grok lane; never guess a pin. With no model list, follow [the auth ladder](references/cli-reference.md). |
@@ -604,12 +604,32 @@ Rules:
 - **Kimi OAuth and OpenCode/Z.AI auth are separate credential stores.** `kimi login` signs the
   native Kimi CLI into a Kimi account; `opencode auth login` manages OpenCode providers for the
   GLM lane. Never copy tokens between them, and never log out of one CLI to switch the other.
-- Kimi defaults to the native alias `kimi-code/k3`. Treat an explicit "K3" / "Kimi K3" request as
-  that exact alias. If the user names a different native Kimi alias, pass it verbatim; with no
-  model named, honor `HEADLESS_RELAY_KIMI_MODEL` when set, then fall back to `kimi-code/k3`.
-  For "K3.1" / "K3.1 Pro", use the alias the user's own `/model` picker or config shows; the CLI
-  docs publish none, and a mistyped Kimi id falls back to K2.8 Preview instead of failing.
+- With no Kimi model named, use `HEADLESS_RELAY_KIMI_MODEL` if nonempty, otherwise
+  `kimi-code/k3.1-pro`. Highspeed is opt-in. An explicit native alias takes precedence.
+  An explicit "K3" / "Kimi K3" means `kimi-code/k3`, never K3.1 Pro. K3 and K3 256K retire
+  from the Kimi Code Plan on **2026-12-18 20:00 UTC+8** (12:00 UTC). From then on, stop
+  before calling either retired model, even via an override. Tell the user it is retired
+  and offer K3.1 Pro instead; do not switch without consent.
+  The K3.1 aliases come from the [model page](https://www.kimi.com/code/docs/en/kimi-code/models.html)
+  and [kimi-code source](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/packages/oauth/src/managed-kimi-code.ts#L214-L216)
+  and are not yet live-verified. A wrong alias can silently run K2.8 Preview without thinking.
   This override never changes GLM: retain the independent OpenCode Coding Plan model selection.
+- **Headless Kimi preflight**, including generic requests and Party Mode: run this Bash check
+  as one pipeline. Never display, log or save the raw JSON: `providers` can contain credentials.
+
+```bash
+(
+  set -o pipefail &&
+  kimi_aliases=$(kimi provider list --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.dumps(list(json.load(sys.stdin)["models"].keys())))' 2>/dev/null) &&
+  printf '%s\n' "$kimi_aliases"
+)
+```
+
+Run the lane only on success with the exact selected alias in the JSON array of `models` keys.
+Otherwise skip Kimi and report “alias missing” or “alias check failed”; never substitute another
+alias. Humans can use `/model` interactively. This [source-derived check](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/apps/kimi-code/src/cli/sub/provider.ts#L123-L135)
+is not live-verified. It shows only what is configured for the account, not entitlement or which
+model served a request. Neither `kimi -p` JSONL nor the helper reports the served model.
 
 ## Custom targets
 
@@ -658,7 +678,7 @@ harness (Codex, OpenClaw, Hermes) is exactly the trigger.
 | Grok | xAI Acceptable Use Policy + Enterprise ToS prohibit using the Service or Output to develop competing models, and ban scraping, reselling, or distilling Output. |
 | Gemini (Antigravity) | Gemini API Additional Terms (updated March 2026) prohibit using the Services to develop models that compete with them, and ban reverse engineering / extracting / replicating components including model weights. Note the agy model menu also serves Claude and GPT-OSS models under Google's platform terms. |
 | GLM | Coding Plan is limited to officially supported tools — Claude Code, OpenCode, OpenClaw, and Hermes Agent are all on the current list. Open-weight (MIT), no sharp competing-model clause, but quota / fair-use enforcement is aggressive. |
-| Kimi K3 | Kimi Code explicitly supports Kimi CLI, OpenCode, OpenClaw, and other agent frameworks, but subscription use must remain personal and interactive. Conservatively limit this lane to user-triggered relays; cron jobs, batch/data-annotation pipelines, account/API resale, reverse proxies, and client-identity spoofing are not allowed. Use the metered Kimi Platform for automation. |
+| Kimi K3.1 Pro (default) / K3.1 Pro Highspeed / K3 | Kimi Code explicitly supports Kimi CLI, OpenCode, OpenClaw, and other agent frameworks, but subscription use must remain personal and interactive. Conservatively limit this lane to user-triggered relays; cron jobs, batch/data-annotation pipelines, account/API resale, reverse proxies, and client-identity spoofing are not allowed. Use the metered Kimi Platform for automation. |
 
 Two rules hold regardless of orchestrator. First, check the target provider's stance on
 subscription auth from non-native harnesses: Anthropic blocks foreign CLIENTS on subscription
@@ -1006,10 +1026,10 @@ list price, median end-to-end response time):
 - **GPT:** `gpt-6.3-astra` at `high`. The GPT-6.3 Astra rows were read from the same endpoint
   on 2026-12-13. It lists Low (43, $0.39), Xhigh and Max, no High row, and no end-to-end
   response time for any model. The codex recipes pin `-c model="gpt-6.3-astra"` and pass
-  `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`, because without it a user
-  with no `model_reasoning_effort` in `config.toml` gets the model's default, which the
-  codex-cli 0.177.4 bundled catalog lists as `low`. Set `HEADLESS_RELAY_GPT_EFFORT=xhigh` for a
-  harder review.
+  `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` explicitly. The bundled
+  catalog lists `low` from the 0.177.3 release onward; a refreshed account catalog listed
+  `medium` on 2026-12-13. Neither decides the recipe's effort. Set `HEADLESS_RELAY_GPT_EFFORT=xhigh`
+  for a harder review.
 - **Opus 5.5:** `xhigh`, 6 points above `high`; `max` adds 1 point for about 6x the time.
 - **GLM:** `--variant max` stays. Artificial Analysis has no GLM-5.4 entry yet (GLM-5.3 scores 32
   at max against 23 at low). On the Z.ai Coding Plan endpoint, GLM-5.4 with tools off, one or two
@@ -1249,8 +1269,7 @@ glm_answer() (
 
 ```bash
 # GPT (Codex) — default sandbox is read-only, no network. The model is pinned to gpt-6.3-astra,
-# the only GPT model this skill uses. Effort is explicit: without it a user with no
-# model_reasoning_effort in config.toml gets the model default (low for GPT-6.3 Astra).
+# the only GPT model this skill uses. Pass high unless overridden; catalog defaults can differ.
 codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" "your question here"
 
 # GLM via OpenCode
@@ -1259,11 +1278,17 @@ echo "your question here" | opencode run -m "zai-coding-plan/glm-5.4" --variant 
 # GLM via the ZCode app's bundled CLI (one-time setup: references/cli-reference.md)
 zcode --mode plan --prompt "your question here"   # never the yolo default for answers
 
-# Kimi K3 via the native CLI and its own OAuth. Explicit K3 always selects the exact native alias.
+# Explicit K3 only, before Kimi Code Plan retirement (2026-12-18 20:00 UTC+8).
 kimi_relay "your question here" "kimi-code/k3"
 
+# Alternatives: run only the requested variant after the headless alias check above.
+# Kimi K3.1 Pro
+kimi_relay "your question here" "kimi-code/k3.1-pro"
+# Kimi K3.1 Pro Highspeed (about twice the quota)
+kimi_relay "your question here" "kimi-code/k3.1-pro-highspeed"
+
 # For a generic "ask Kimi" request with no model named, use the configured override:
-KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
+KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"
 kimi_relay "your question here" "$KIMI_MODEL"
 
 # Grok — via the grok_relay helper (define it once, see the Grok section above): empty HOME + clean
@@ -1370,7 +1395,7 @@ For an ordinary hand-picked 2+ model consensus, use the same frozen-prompt patte
 requested lanes:
 
 ```bash
-KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"
+KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"
 # Define lane_run, glm_answer, fable_relay, kimi_relay_file, grok_relay, agy_run and AGY_RO first.
 # Slowest lanes first: GLM and Fable take minutes, Codex well under one.
 glm_answer /tmp/handoff.md > /tmp/ans-glm.md 2>/tmp/ans-glm.err &
@@ -1962,7 +1987,7 @@ while a same-provider second opinion should stay in-session as a subagent.
 | "Is the Grok lane read-only / local?" | No — Grok is a cloud model; your prompt goes to xAI. `grok_relay` keeps your other tools' config and grok's own globals out of the turn and denies tools, but never call it "read-only" or "local" |
 | Codex: `unexpected argument '--ask-for-approval'` | `codex exec` never prompts; drop the flag (Scenario D) |
 | Codex: "network access restricted" / `gh` fails | Add `--sandbox workspace-write -c 'sandbox_workspace_write.network_access=true'`. If the run reads untrusted text, use a permissions profile with a domain allowlist instead, because `--sandbox` replaces the profile's file denies (Scenario D) |
-| Codex answer seems shallow | `gpt-6.3-astra` defaults to LOW reasoning effort (the codex-cli 0.177.4 bundled catalog lists `default_reasoning_level: low`). The answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`; add it, and `-c model="gpt-6.3-astra"`, to any hand-written `codex exec` call |
+| Codex answer seems shallow | For `gpt-6.3-astra`, the bundled catalog (from the 0.177.3 release) lists `low`; a refreshed account catalog showed `medium` on 2026-12-13. The answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`; add it, and `-c model="gpt-6.3-astra"`, to any hand-written `codex exec` call |
 | Prompt with backticks / `$` mangled or runs as a command | Use the file + stdin form, not inline `"…"` |
 | Grok stderr shows `AuthorizationRequired` / `Skipping MCP tool` but stdout arrives | Cosmetic startup noise — pipe `2>/dev/null` |
 | `grok models` prints "You are not authenticated." — but a model list appears right below it | Cosmetic: the header mirrors the expired cached token read at process start; the same call then refreshes the token and fetches the catalog. A model list in the output means Grok is **available** — do not skip the lane. Only "not authenticated" with NO model list is real (auth.json missing → `grok login`; auth.json present → one bounded real call decides). See the Grok availability ladder in [references/cli-reference.md](references/cli-reference.md). `--yolo` / `--always-approve` are permission flags, never an auth fix |
