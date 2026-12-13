@@ -201,6 +201,15 @@ sys.exit(module.main())
                                         cwd=self.work, capture_output=True, timeout=6)
                 self.assertEqual(result.returncode, 128 + sig, result.stderr)
 
+    def test_explicit_k31_variants_override_generic_model(self):
+        for alias in ('kimi-code/k3.1-pro', 'kimi-code/k3.1-pro-highspeed'):
+            with self.subTest(alias=alias):
+                result = self.run_helper(args=['prompt', alias],
+                                         env={'HEADLESS_RELAY_KIMI_MODEL': 'kimi-code/k3'})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                args = json.loads(self.record.read_text())['args']
+                self.assertEqual(args[args.index('-m') + 1], alias)
+
     def test_model_precedence_format_and_nonzero(self):
         result = self.run_helper(args=['prompt', 'opaque/model', 'stream-json'],
                                  env={'HEADLESS_RELAY_KIMI_MODEL': 'other/model', 'KIMI_TEST_RC': '7'})

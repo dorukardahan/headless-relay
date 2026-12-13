@@ -160,9 +160,27 @@ for f in README.md SKILL.md references/cli-reference.md; do
   ' "$ROOT/$f" || fail=1
 done
 
-# GPT answer recipes pin the one GPT model and set the reasoning effort explicitly: without
-# the effort, a user with no model_reasoning_effort in config.toml gets the model default
-# (low for gpt-6.3-astra in the codex-cli 0.177.4 bundled catalog).
+# Check wrapped prose too. A run verified on 0.177.4 is not a minimum or a first appearance.
+for f in "$ROOT/SKILL.md" "$ROOT/README.md" "$ROOT"/references/*.md; do
+  awk -v file="${f#"$ROOT"/}" '
+    BEGIN { RS = "" }
+    {
+      text = tolower($0)
+      gsub(/[`*]/, "", text)
+      gsub(/[[:space:]]+/, " ", text)
+      if (text ~ /0\.177\.4( *\+| or (newer|later|higher)| and (newer|later|above))/ ||
+          text ~ /(requires?|needs?|at least|minimum|>=) +(codex(-cli)? +)?v?0\.177\.4([^0-9]|$)/ ||
+          text ~ /bundled catalog (in|since|starting (in|with)) (codex(-cli)? )?v?0\.177\.4([^0-9]|$)/ ||
+          text ~ /0\.177\.4 (first )?(added|introduced|bundled) (gpt-6\.3-astra|astra|it|the bundled catalog)/) {
+        print "FAIL: " file " states a Codex 0.177.4 floor or bundled-catalog debut"
+        exit 1
+      }
+    }
+  ' "$f" || fail=1
+done
+
+# GPT answer recipes set high explicitly: the bundled catalog (0.177.3 onward) lists low,
+# but a refreshed account catalog listed medium on 2026-12-13. Do not infer runtime precedence.
 GPT_MODEL='-c model="gpt-6.3-astra"'
 GPT_EFFORT='model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"'
 for want in \

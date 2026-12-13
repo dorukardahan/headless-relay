@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [3.6.1] - 2026-12-13
+
+### Fixed
+
+- Removed the incorrect codex-cli 0.177.4 minimum. Require `gpt-6.3-astra` in the account's `codex debug models` JSON catalog, not a particular CLI version. Skip the GPT lane if absent; never substitute an older model.
+- [openai/codex#67276](https://github.com/openai/codex/pull/67276) added Astra to `codex-rs/models-manager/models.json`. It is absent at `rust-v0.177.0` and `rust-v0.177.1`, present at `rust-v0.177.3` and `rust-v0.177.4`. The [0.177.3 release notes](https://github.com/openai/codex/releases/tag/rust-v0.177.3) announce it; 0.177.4 did not change the catalog.
+- On 2026-12-13 (macOS, Homebrew codex-cli 0.177.1, ChatGPT login), `codex debug models --bundled` lacked Astra but the refreshed account catalog listed it first. A read-only `codex exec` pinned to Astra with explicit `low` effort returned `RELAY_OK` (exit 0). That account catalog listed `medium`, while the 0.177.3 and 0.177.4 bundles list `low`. The run did not test default precedence. Answer recipes explicitly request `high` unless overridden.
+
+### Added
+
+- Opt-in Kimi K3.1 Pro and K3.1 Pro Highspeed recipes through the native Kimi Code helper. Check the exact alias in `/model` before use. Offline tests cover argument forwarding, not plan access.
+
 ## [3.6.0] - 2026-12-13
 
 The GPT lane now uses one model: GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11).

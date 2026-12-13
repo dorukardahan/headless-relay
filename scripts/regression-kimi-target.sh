@@ -26,7 +26,11 @@ need() { # file substring
 need "README.md"                   "Six model lanes ship ready to use"
 need "README.md"                   "Kimi K3"
 need "SKILL.md"                    "## The six targets"
-need "SKILL.md"                    '| Kimi K3 | `kimi` (Kimi Code CLI) | `kimi -p` |'
+need "SKILL.md"                    '| Kimi K3 / K3.1 Pro / K3.1 Pro Highspeed | `kimi` (Kimi Code CLI) | `kimi -p` |'
+for alias in kimi-code/k3.1-pro kimi-code/k3.1-pro-highspeed; do
+  need "SKILL.md" "kimi_relay \"your question here\" \"$alias\""
+  need "references/cli-reference.md" "\`$alias\`"
+done
 need "SKILL.md"                    "Kimi OAuth and OpenCode/Z.AI auth are separate"
 need "SKILL.md"                    'KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3}"'
 need "SKILL.md"                    'kimi_relay() ('

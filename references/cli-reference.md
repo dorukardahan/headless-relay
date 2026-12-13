@@ -3,8 +3,9 @@
 Full per-CLI detail for `headless-relay`. Flags verified 2026-07-02 against installed
 binaries: opencode 1.14.31, claude (Claude Code) 2.1.198, zcode CLI 0.15.0 (ZCode desktop app
 3.2.2, recipes re-verified on app 3.3.3); GPT section re-verified 2026-07-10 on codex-cli
-0.144.0 (GPT-5.6 launch); since 2026-12-13 the GPT lane uses only `gpt-6.3-astra` (codex-cli
-0.177.4+; check `codex debug models` on the account before use); Grok section re-verified 2026-07-08 on grok 0.2.91 (grok-4.5 launch),
+0.144.0 (GPT-5.6 launch). As of v3.6.1, the GPT lane still requires `gpt-6.3-astra` in the
+account's `codex debug models` JSON catalog, not a particular CLI version. Grok section re-verified
+2026-07-08 on grok 0.2.91 (grok-4.5 launch),
 then re-assessed 2026-07-15 after xAI open-sourced Grok Build (source audit of commit
 `c68e39f`) — the whole-repo bundle is gone from source; the residuals are the two-root
 global-rule leak (Claude/Cursor compat from `$HOME` + grok's own `~/.grok/AGENTS.md`) and the
@@ -98,17 +99,20 @@ Model: **GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11)** is the only GPT 
 skill uses. Every `codex exec` recipe pins it with `-c model="gpt-6.3-astra"`; do not substitute
 an older GPT id.
 
-- **CLI version.** Codex added it to the bundled catalog in codex-cli 0.177.4 (it is not in
-  0.177.0 or older). On 0.177.4, `codex debug models` lists it first, with a 272K Codex context
-  window, `low` default effort and the efforts `low | medium | high | xhigh | max | ultra |
-  persistent`. The API context window is a different surface and does **not** tell you this
-  CLI/account's window.
+- **Bundled vs refreshed catalog.** [openai/codex#67276](https://github.com/openai/codex/pull/67276)
+  added Astra to `models.json`, shipped in [codex-cli 0.177.3](https://github.com/openai/codex/releases/tag/rust-v0.177.3).
+  On 0.177.1, `codex debug models --bundled` lacked it, but the refreshed account catalog
+  listed it and a pinned text run succeeded. The 2026-12-13 Linux text and image runs used
+  codex-cli 0.177.4. The bundled catalog lists a 272K Codex context and the efforts
+  `low | medium | high | xhigh | max | ultra | persistent`. The API window does not establish
+  this CLI/account's window.
 - **Account.** OpenAI rolls it out to ChatGPT Plus, Pro, Business, Edu and Enterprise in
   Codex, and to the API as `gpt-6.3-astra`. Check enrollment with `codex debug models` (JSON
-  catalog). If the catalog JSON does not contain `gpt-6.3-astra`, update the CLI or skip the
+  catalog). If the catalog JSON does not contain `gpt-6.3-astra`, skip the
   GPT lane. Do **not** run `codex models`: on the 0.144 series that is not a catalog
   subcommand, so it starts an interactive session with the leftover words as the prompt.
-- **Effort.** It DEFAULTS TO `low`, so every recipe passes
+- **Effort.** The bundled catalog (from the 0.177.3 release) lists `low`; a refreshed account
+  catalog listed `medium` on 2026-12-13. Runtime precedence was not tested. Answer recipes pass
   `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"`. Use `xhigh` or `max` for
   harder reviews. `ultra` is "maximum reasoning with automatic task delegation" (codex may fan
   out its own subagents). `persistent` is the new Persistent mode, which can work on one request
@@ -227,9 +231,11 @@ not the built-in Kimi lane here.
 Model routing order for headless-relay:
 
 1. Treat an explicit "K3" or "Kimi K3" request as native `kimi-code/k3`.
-2. If the user names a different native Kimi model alias, pass that alias verbatim.
-3. With no model named, honor the relay-specific `HEADLESS_RELAY_KIMI_MODEL` variable.
-4. Otherwise default to native K3, `kimi-code/k3`.
+2. For **Kimi K3.1 Pro**, confirm `kimi-code/k3.1-pro`; for **Kimi K3.1 Pro Highspeed**,
+   confirm `kimi-code/k3.1-pro-highspeed`. Check the requested variant in `/model` and use
+   only its verified native alias. If unavailable, skip it; do not retry on a different model.
+3. If the user names another native Kimi model alias, pass it verbatim.
+4. With no model named, honor `HEADLESS_RELAY_KIMI_MODEL`, otherwise use `kimi-code/k3`.
 
 For text-review handoffs, first define `kimi_relay` from [SKILL.md](../SKILL.md) and set
 `HEADLESS_RELAY_ROOT` to the absolute installed skill directory, keeping `scripts/kimi_relay.py`
@@ -268,16 +274,13 @@ the API-only id `k3`, the OpenCode selector `kimi-for-coding/k3`, or Claude Code
 `k3[1m]` syntax to native `kimi -m`. K3 defaults to `high` reasoning; CLI 0.27.0 has no headless
 reasoning-effort flag.
 
-**K3.1 Pro (2026-10-23).** Kimi Code's newest model, with API model ids `k3.1-pro` and
-`k3.1-pro-highspeed` (same model, about 2–3× faster, about 2× quota). It runs in thinking mode
-only (effort `low | high | max`, default `high`); a request with thinking off is rejected. Per
-the [model page](https://www.kimi.com/code/docs/en/kimi-code/models.html), `kimi-for-coding` is
-now K2.8 Preview, `kimi-for-coding-highspeed` is K2.7 Code Highspeed, and `k3-256k` is a 256K
-variant of K3. The CLI docs do not publish a native `kimi-code/…` alias for K3.1 Pro: select it
-with `/model` once, then pass the alias your own config shows. Do not construct one by hand,
-because the same page warns that a mistyped model id falls back to K2.8 Preview without thinking
-instead of failing. The relay default stays `kimi-code/k3` until a K3.1 alias is verified on a
-real login.
+**K3.1 Pro and Highspeed.** The [Kimi Code model IDs](https://www.kimi.com/code/docs/en/kimi-code/models.html)
+are `k3.1-pro` and `k3.1-pro-highspeed`. The [native CLI](https://github.com/MoonshotAI/kimi-code/blob/2c23a7cce15492b98874c4aa4d1d850dec0cfee1/packages/oauth/src/managed-kimi-code.ts#L214-L216)
+prefixes managed model IDs with `kimi-code/`. Do not pass bare IDs or the separate
+[platform API](https://platform.moonshot.ai/docs/models) IDs `kimi-k3.1-pro` and
+`kimi-k3.1-pro-highspeed` to `kimi -m`. A mistyped ID can silently select K2.8 Preview.
+Both variants require thinking (`low | high | max`, Kimi Code default `high`). Highspeed
+uses about twice the quota. These are alternatives in one lane, not two council votes.
 
 Structured output is JSONL, not a single result object:
 
@@ -1607,7 +1610,7 @@ structured output for the precise reason. When capturing a piped tool's exit thr
 | Codex behaves differently on another machine (writes/network that "shouldn't" work) | exec loads `~/.codex/config.toml`; `on-request` + auto-reviewer configs can escalate failed commands out of the sandbox | Pass explicit `--sandbox`/`-c` flags, or `--ignore-user-config` for reproducible runs |
 | Codex "network access restricted", `gh`/`curl` fail | `workspace-write` blocks network by default | Add `-c 'sandbox_workspace_write.network_access=true'` |
 | Codex stops with a clarifying question instead of reviewing | Default read-only sandbox blocked a command it needed | Escalate sandbox only as far as needed; or pre-fetch data into the prompt file |
-| Codex answer seems shallow | `gpt-6.3-astra` defaults to LOW reasoning effort (the codex-cli 0.177.4 bundled catalog lists `default_reasoning_level: low`). The skill's answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` | Pass `-c model="gpt-6.3-astra"` and `-c model_reasoning_effort="high"` / `"xhigh"` / `"max"` explicitly (or pin both in config.toml) |
+| Codex answer seems shallow | For `gpt-6.3-astra`, the bundled catalog (from the 0.177.3 release) lists `low`; a refreshed account catalog showed `medium` on 2026-12-13. The skill's answer recipes pass `-c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` | Pass `-c model="gpt-6.3-astra"` and `-c model_reasoning_effort="high"` / `"xhigh"` / `"max"` explicitly (or pin both in config.toml) |
 | Prompt with backticks / `$` / newlines mangled or executed | Shell interpreted the inline `"…"` | Write to a file; feed via stdin, `--prompt-file`, or a quoted `"$(cat file)"` |
 | You ran an old, pre-2026-07-15 Grok Build in a real repo | Older versions bundled + uploaded the whole tracked repo + git history to xAI GCS (see the data-egress section above; the path is gone from source in the open-sourced release) | Follow [../SECURITY.md](../SECURITY.md) to check logs and rotate any exposed secrets |
 | "Is Grok read-only / local / safe?" | No — it's a cloud model like the others. The whole-repo upload is gone per the 2026-07-15 source audit; the global-rule leak and the unverifiable binary remain | Never present Grok as local; run it through `grok_relay`'s hermetic env-i + empty-HOME + clean-temp-GROK_HOME shape either way |
