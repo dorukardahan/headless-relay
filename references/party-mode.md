@@ -16,7 +16,7 @@ Do not turn a routine “second opinion” request into Party Mode. It consumes 
 
 ## Contract
 
-1. **Freeze one brief.** Write the complete question and allowed context to one prompt file, normalize once as below, then freeze the canonical user brief.
+1. **Freeze one brief.** Write the complete question and allowed context to one prompt file, normalize once as below, then freeze the canonical user brief. Lanes see neither the conversation nor the user's rules, so repeat in the brief the rules that matter for the answer.
 2. **Build the candidate roster.** Include every built-in lane and every syntactically valid entry in `~/.agents/relay-targets.json`. This means lanes, not every model in each catalog; OpenCode/ZCode are alternative GLM transports, not extra votes. Reject invalid registry entries with a reason; use unique path-safe artifact IDs, not unchecked target names.
 3. **Apply gates before invocation.** For every candidate, check its actual transport availability/auth, the same-provider/native-subagent rule, provider terms, and task/data-egress permission. Native transport availability is a harness capability check, not a demand for the provider's CLI binary.
 4. **Admit all safe and available lanes.** “Everyone” means all lanes that pass the gates. Record unavailable or policy-blocked lanes with a short reason. Never install a binary, log in, rotate auth, or silently substitute another model to make the roster look full.
@@ -99,6 +99,7 @@ Keep `brief.md`, `manifest.json`, `answers/<safe-lane-id>.md`, `status/<safe-lan
 ## Scheduling rules
 
 - For payload-only tasks, revoke inherited repository/tool access before dispatch: use a fresh per-lane non-repository cwd and a transport that disables file-reading, command execution, MCP/hooks, and equivalent native-subagent tools; an empty cwd alone is not isolation.
+- `gpt_answer`, `glm_answer`, `gemini_answer`, `fable_relay` and `grok_relay` do this; see "Second opinion or delegated work" in `SKILL.md`. Exit 5 means the lane needs one sign-in: record it as unavailable.
 - If that isolation cannot be established for a payload-only lane, mark it `blocked_egress` and do not invoke it; ask for explicitly expanded access only if needed, never infer it from Party Mode or a frozen brief.
 - Start compatible parallel lanes using the exact safe adapters from `SKILL.md`; collect per-lane status, not the exit status of a bare `wait`.
 - Wait for that burst to finish before running Antigravity.
@@ -119,17 +120,17 @@ Defaults the helpers use, and what one five-model council on a 25 KB review prom
 
 | Lane | Helper and default deadline | Observed |
 |------|-----------------------------|----------|
-| GPT | `lane_run 600 --stdin brief codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"` (the only GPT model; explicit `high` unless overridden, independent of catalog defaults) | about 45 s per round at `high` reasoning (measured on the previous Astra model; not yet re-measured on 6.3 Astra) |
+| GPT | `gpt_answer`, 600 s (`HEADLESS_RELAY_GPT_TIMEOUT`); it pins `gpt-6.3-astra` (the only GPT model; explicit `high` unless overridden, independent of catalog defaults) | about 45 s per round at `high` reasoning (measured on the previous Astra model; not yet re-measured on 6.3 Astra) |
 | GLM | `glm_answer` (`opencode run --variant max`), 600 s per attempt (`HEADLESS_RELAY_GLM_TIMEOUT`), so up to twice that with the fallback | `opencode run` exited 0 with empty output after about 5.5 min; `zcode --prompt` answered in about 5.8 min; on a later check a broken OpenCode model failed in 1.1 s and the ZCode fallback answered in 8.0 s |
 | Fable council | `fable_relay`, `high`, 600 s; a $2 cap only with metered credentials | `high` answered a 7.4 KB benchmark review in 57 s (est. $0.22); two real 11-12 KB review prompts in 119 s and 97 s |
 | Fable deep | `fable_relay_deep`, 1200 s; a $5 cap only with metered credentials; narrow follow-ups only | the old `max` + `ultrathink` default on whole 18 to 26 KB briefs: one run hit the caller's 1,200 s deadline with no answer, the next took 1,958 s, 216K output tokens and an estimated $9.73; on the 7.4 KB benchmark it took 239 s (est. $1.05) |
-| Gemini | `agy_answer 600` / `agy_run 600`, `"Gemini 4 Neon (High)"` | about 4.5 min |
+| Gemini | `gemini_answer`, 600 s (`HEADLESS_RELAY_GEMINI_TIMEOUT`), `gemini-4-neon-high` | about 4.5 min |
 | Kimi | `kimi_relay_file`, `HEADLESS_RELAY_KIMI_TIMEOUT_SECONDS` (default 600) | not measured in that council |
 | Grok | `grok_relay`, `GROK_RELAY_TIMEOUT` (default 300) | not measured in that council |
 
 These are starting points, not guarantees; raise a deadline for a long brief rather than retrying.
 
-The shipped helpers (`lane_run`, `glm_answer`, `claude_relay`, `fable_relay`, `agy_run`, `kimi_relay`, `grok_relay`) bound their own lanes with a deadline that kills the lane's process group. For any other transport the parent must use bounded harness cancellation/lifecycle facilities appropriate to it; these instructions do not ship process supervision for arbitrary lanes. The hand-picked shell burst in `SKILL.md` writes one status file per lane, but it is not a Party receipt collector or an aggregate success check.
+The shipped helpers (`lane_run`, `gpt_answer`, `gemini_answer`, `glm_answer`, `claude_relay`, `fable_relay`, `agy_run`, `kimi_relay`, `grok_relay`) bound their own lanes with a deadline that kills the lane's process group. For any other transport the parent must use bounded harness cancellation/lifecycle facilities appropriate to it; these instructions do not ship process supervision for arbitrary lanes. The hand-picked shell burst in `SKILL.md` writes one status file per lane, but it is not a Party receipt collector or an aggregate success check.
 
 ## Synthesis format
 

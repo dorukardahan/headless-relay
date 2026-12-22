@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-22
+
+A second opinion now sees your brief and nothing else of yours. Before this, GPT, GLM and Gemini also got your global rules, skills and MCP tools with every call, and the rules changed their answers.
+
+### Added
+
+- `scripts/opinion.py` and the helpers `gpt_answer` and `gemini_answer`: the CLI runs from a clean home under `~/.headless-relay` (`HEADLESS_RELAY_HOME`) and an empty temp directory, with file, shell and MCP tools off and the brief on stdin. The directories are created on first use.
+- The existing login is used. The clean `CODEX_HOME` links to your `auth.json` (one clean home per Codex setup), OpenCode's login is in a directory that is not replaced, and on macOS agy's login is in the Keychain. A lane without a login runs nothing, prints the command to sign in and returns 5.
+- Windows: `scripts/relay_run.py` runs natively, with a job object in place of the process group. This covers `gpt_answer`, `glm_answer`, `gemini_answer`, `claude_relay`, `fable_relay` and `lane_run` from Git Bash, and `opinion.py` from PowerShell. `HEADLESS_RELAY_PYTHON` names the interpreter (for example `py`).
+- `HEADLESS_RELAY_CLAUDE_ISOLATE=1` also works with `claude_relay` (still off by default there).
+- CI (`.github/workflows/test.yml`) runs the offline tests on Linux, macOS and Windows.
+- SKILL.md: "Second opinion or delegated work" says which call to use and what a brief must carry.
+
+### Changed
+
+- `glm_answer` runs OpenCode from the clean home. If your Z.ai key or `HEADLESS_RELAY_GLM_MODEL` is defined in your own OpenCode config, set `HEADLESS_RELAY_GLM_ISOLATE=0`.
+- The consensus recipe and the Party Mode table use `gpt_answer` and `gemini_answer`.
+
+### Verification and limits
+
+- Live on 2026-12-22 (macOS; codex-cli 0.177.4, opencode 1.19.5, agy 1.6.1), called from a repo whose `AGENTS.md` says "Answer in Spanish" and asks for a marker line. With the plain CLI calls Gemini answered an English question in Spanish, and GPT and GLM added the marker. With the new helpers all three answered in English without it and reported no rule file and no MCP server. GPT and Gemini could not read a file named in the prompt.
+- Windows and Linux: stub CLIs in CI only, no live model call. Whether agy finds its login from a clean home there is not verified; if it does not, `gemini_answer` prints the login command.
+- This separates configuration. It is not an OS sandbox.
+- Kimi is unchanged: its global `AGENTS.md`, MCP servers and hooks stay active.
+
 ## [3.7.0] - 2026-12-22
 
 For people with more than one Claude Code setup: a Claude lane runs in the setup of the session that called it.

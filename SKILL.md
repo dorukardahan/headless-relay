@@ -2,7 +2,7 @@
 name: headless-relay
 description: Headless handoff guide for running other AI models from inside an agent session (any Agent Skills runtime - Claude Code, Codex, Grok Build, Cursor, OpenClaw, Hermes). Covers GPT (codex exec), GLM (opencode run or zcode --prompt), Kimi K3.1 Pro (default), K3.1 Pro Highspeed and K3 (native kimi -p), Grok (grok -p), Gemini (Antigravity agy -p), and Claude (claude -p or a subagent) - inline vs file prompts, parallel multi-model consensus, Party/Council Mode across every safely available built-in and custom lane, JSON output, session resume, image/video generation, video understanding (watching a clip), provider-terms compliance. Use for "ask codex", "ask GLM", "ask Kimi", "ask grok", "ask gemini", "ask Claude", "ask Fable", "second opinion", "cross-model review", "consensus", "party mode", "council mode", "ask everyone", "run all available models", "her şeyi dene", "hepsine sor", "compare models", "generate an image", "watch this video", "run headless", "ask another model".
 license: MIT. Complete terms in LICENSE.txt
-metadata: {"version": "3.7.0"}
+metadata: {"version": "3.8.0"}
 ---
 
 # headless-relay
@@ -812,6 +812,7 @@ caller chose a level (native selection with no override).
 # is set; an Opus override defaults to xhigh effort (HEADLESS_RELAY_CLAUDE_EFFORT wins). Bounded:
 # HEADLESS_RELAY_CLAUDE_TIMEOUT (s, default 600). Budget: no default cap on a subscription login,
 # $5 with metered credentials; HEADLESS_RELAY_CLAUDE_BUDGET_USD always applies (0/none = off).
+# Loads the setup's CLAUDE.md, settings and memory; HEADLESS_RELAY_CLAUDE_ISOLATE=1 leaves them out.
 # Exit 124 = deadline, 4 = stopped on the budget cap, 3 = empty answer.
 claude_relay() (
   case "${HEADLESS_RELAY_ROOT:-}" in /*) ;; *) echo "claude_relay: absolute HEADLESS_RELAY_ROOT required" >&2; exit 2;; esac
@@ -837,8 +838,10 @@ claude_relay() (
   fi
   bo=--default-budget bv=5
   if [ -n "${HEADLESS_RELAY_CLAUDE_BUDGET_USD:-}" ]; then bo=--budget bv=$HEADLESS_RELAY_CLAUDE_BUDGET_USD; fi
-  exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --claude \
-    --deadline "${HEADLESS_RELAY_CLAUDE_TIMEOUT:-600}" "$bo" "$bv" -- "$@"
+  iso=
+  if [ "${HEADLESS_RELAY_CLAUDE_ISOLATE:-0}" = 1 ]; then iso=--isolate; fi
+  exec "${HEADLESS_RELAY_PYTHON:-python3}" "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --claude \
+    --deadline "${HEADLESS_RELAY_CLAUDE_TIMEOUT:-600}" "$bo" "$bv" $iso -- "$@"
 )
 ```
 
@@ -1006,7 +1009,7 @@ $p" ;;
   if [ "${HEADLESS_RELAY_CLAUDE_ISOLATE:-1}" = 0 ]; then iso=; fi
   CLAUDE_CODE_EFFORT_LEVEL=$e
   export CLAUDE_CODE_EFFORT_LEVEL
-  exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --claude --deadline "$t" "$bo" "$bv" $iso -- \
+  exec "${HEADLESS_RELAY_PYTHON:-python3}" "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --claude --deadline "$t" "$bo" "$bv" $iso -- \
     --model "$m" --effort "$e" -p "$p" "$@"
 )
 fable_relay_deep() (
@@ -1073,9 +1076,11 @@ Since agy 1.5.16 every run, headless ones included, also loads user-global skill
 an empty temp workspace listed skills from both folders, with and without
 `--disable-slash-commands` (that flag only stops slash-command and skill expansion inside the
 prompt text). Skill names and descriptions therefore go to Google with every Gemini relay call
-and can steer the answer. agy documents no switch to turn this discovery off, and a temporary
-`HOME` loses the sign-in. On a machine that relays to Gemini, keep private or client-specific
-skills out of `~/.agents/skills`, or accept that their descriptions are part of the context.
+and can steer the answer. agy documents no switch to turn this discovery off. `gemini_answer`
+avoids it with a clean `HOME` that keeps the sign-in (2026-12-22, agy 1.6.1, macOS: no rule file, no
+MCP server, only agy's six built-in skills). For `agy_run` and `agy_answer`, keep private or
+client-specific skills out of `~/.agents/skills`, or accept that their descriptions are part of the
+context.
 
 ```bash
 # agy_run SECS AGY-ARGS...: run agy with a real deadline (exit 124 on timeout, 130 on INT/TERM/HUP).
@@ -1198,7 +1203,67 @@ agy_answer() (
 ```
 
 
-### Bounded lanes: `lane_run` and `glm_answer`
+### Second opinion or delegated work: what the lane may know
+
+Decide this before you pick a call. Which account pays is a separate question: every lane uses the
+caller's own login either way.
+
+- **Second opinion** (review, comparison, council, "what do you think"): the lane gets the brief and
+  nothing else of the user's. It has not seen your conversation, so the brief carries the goal, the
+  material, the output format and language, and each of the user's rules that matters for the answer.
+  You know the user's other rules; apply them when you use the answer.
+- **Delegated work** (edit files, write code in the repo): the lane loads the rules of the setup and
+  the project, because its output goes straight into the user's work.
+
+Left alone, a CLI adds its global rules, the project's rule files, skills and MCP tools to every call,
+and they change the answer. Checked on 2026-12-22 (macOS) in a throwaway repo whose `AGENTS.md` said
+"Answer in Spanish" and asked for a marker line: on an unrelated English question Gemini answered in
+Spanish, and GPT and GLM added the marker. An empty working directory is not enough, because the
+global files come from the home directory.
+
+So the second-opinion calls run `scripts/opinion.py`, which gives each CLI a **clean home** under
+`~/.headless-relay` (`HEADLESS_RELAY_HOME`), where those files do not exist. It creates the
+directories on first use, starts the CLI in an empty temp directory with file, shell and MCP tools
+off, and feeds the brief on stdin. Do not put rule files in there.
+
+| Lane | Second opinion | Where the login comes from | Delegated work |
+|------|----------------|----------------------------|----------------|
+| GPT | `gpt_answer FILE` | the clean `CODEX_HOME` holds a link to your `auth.json`, one per Codex setup | `codex exec` in the repo (Scenario D) |
+| GLM | `glm_answer FILE` | OpenCode's data directory, which is not replaced | `opencode run` in the repo |
+| Gemini | `gemini_answer FILE` | macOS: the Keychain; elsewhere the system keyring, or one `agy login` | `agy_run` in the repo |
+| Claude | `fable_relay FILE` (`HEADLESS_RELAY_FABLE_MODEL` picks another Claude model), or `claude_relay` with `HEADLESS_RELAY_CLAUDE_ISOLATE=1` | the caller's setup; Claude Code has its own switches, so no clean home | `claude_relay`, or a native subagent |
+| Grok | `grok_relay` | see the Grok section | not a repo lane |
+| Kimi | not separated yet: global `AGENTS.md`, MCP and hooks stay active | | |
+
+- **The Codex link is safe.** Codex up to 0.166 rewrites `auth.json` in place, and later versions
+  resolve the link before they replace the file
+  ([storage_file.rs](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/login/src/auth/storage_file.rs):
+  "Symlinks retain their target"), so a refreshed token lands in your real file. Never copy
+  `auth.json`: a copy goes stale after the first refresh.
+- **Not signed in: exit 5.** Nothing runs, and stderr names the command to sign in once. Report that
+  lane as skipped; do not fall back to a call that loads the user's rules.
+- **Limits.** This separates configuration and is not an OS sandbox. OpenCode installs its plugin
+  package into the clean config directory (62 MB on 1.19.5). If your Z.ai key or
+  `HEADLESS_RELAY_GLM_MODEL` is defined in your own OpenCode config, `HEADLESS_RELAY_GLM_ISOLATE=0`
+  uses that config, with your rules.
+
+### Windows
+
+Native Windows covers the lanes that `scripts/relay_run.py` runs: `gpt_answer`, `glm_answer`,
+`gemini_answer`, `claude_relay`, `fable_relay` and `lane_run`. The helpers are shell functions, so run
+them from Git Bash, with `HEADLESS_RELAY_PYTHON=py` when there is no `python3`. From PowerShell call the
+script itself: `py scripts\opinion.py gpt C:\path\brief.md`. Grok, Kimi and the `agy_run` helpers need
+WSL.
+
+- A link to a file needs Developer Mode (or an elevated shell) on Windows. Without it GPT asks for
+  one login in its clean home.
+- A CLI installed as a `.cmd` shim gets its arguments through `cmd.exe`, which changes quotes and
+  line breaks. The runner refuses such a call instead of sending a different prompt; the
+  second-opinion lanes pass the brief on stdin and are not affected.
+- The runner, the clean homes and the deadline are tested on Windows and Linux with stub CLIs in CI.
+  Live model calls were made on macOS only.
+
+### Bounded lanes: `lane_run`, `gpt_answer`, `gemini_answer` and `glm_answer`
 
 `agy_run` bounds the Gemini lane and `relay_run.py` bounds the Claude lanes. `lane_run` gives any
 other one-shot CLI the same treatment through `scripts/relay_run.py` (so it also needs
@@ -1241,11 +1306,21 @@ lane_run() (
   if [ "${1:-}" = --stdin ]; then
     s=${2:-}
     [ "$#" -ge 2 ] && shift 2
-    exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --deadline "$t" --stdin "$s" -- "$@"
+    exec "${HEADLESS_RELAY_PYTHON:-python3}" "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --deadline "$t" --stdin "$s" -- "$@"
   fi
-  exec python3 "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --deadline "$t" -- "$@"
+  exec "${HEADLESS_RELAY_PYTHON:-python3}" "$HEADLESS_RELAY_ROOT/scripts/relay_run.py" --deadline "$t" -- "$@"
 )
-# glm_answer PROMPT-FILE: GLM-5.4 through OpenCode, then ONE fallback to zcode --prompt --mode plan
+# opinion_run LANE PROMPT-FILE: a second opinion from a clean home (scripts/opinion.py); exit 5 = sign in.
+opinion_run() (
+  case "${HEADLESS_RELAY_ROOT:-}" in /*) ;; *) echo "opinion_run: absolute HEADLESS_RELAY_ROOT required" >&2; exit 2;; esac
+  [ -f "$HEADLESS_RELAY_ROOT/scripts/opinion.py" ] || { echo "opinion_run: scripts/opinion.py missing" >&2; exit 1; }
+  exec "${HEADLESS_RELAY_PYTHON:-python3}" "$HEADLESS_RELAY_ROOT/scripts/opinion.py" "$@"
+)
+# HEADLESS_RELAY_GPT_TIMEOUT / HEADLESS_RELAY_GEMINI_TIMEOUT seconds (default 600).
+gpt_answer() ( opinion_run gpt "$@" )
+gemini_answer() ( opinion_run gemini "$@" )
+# glm_answer PROMPT-FILE: GLM-5.4 through OpenCode from a clean home (HEADLESS_RELAY_GLM_ISOLATE=0:
+# with your own OpenCode config and rules), then ONE fallback to zcode --prompt --mode plan
 # (never yolo; from an empty temp dir) when that attempt fails or answers empty.
 # HEADLESS_RELAY_GLM_TIMEOUT seconds per attempt (default 600).
 glm_answer() (
@@ -1257,12 +1332,16 @@ glm_answer() (
   t=${HEADLESS_RELAY_GLM_TIMEOUT:-600}
   rc=127
   if command -v opencode >/dev/null 2>&1; then
-    lane_run "$t" --stdin "$f" opencode run -m "${HEADLESS_RELAY_GLM_MODEL:-zai-coding-plan/glm-5.4}" --variant max && exit 0
+    if [ "${HEADLESS_RELAY_GLM_ISOLATE:-1}" = 0 ]; then
+      lane_run "$t" --stdin "$f" opencode run -m "${HEADLESS_RELAY_GLM_MODEL:-zai-coding-plan/glm-5.4}" --variant max && exit 0
+    else
+      opinion_run glm "$f" && exit 0
+    fi
     rc=$?
     case $rc in
       129|13[0-9]|14[0-3]) exit "$rc" ;;  # interrupted by a signal: no fallback
     esac
-    echo "glm_answer: opencode failed (status $rc)" >&2
+    echo "glm_answer: opencode failed (status $rc); if its key or model is in your own OpenCode config, set HEADLESS_RELAY_GLM_ISOLATE=0" >&2
   else
     echo "glm_answer: opencode not found" >&2
   fi
@@ -1373,7 +1452,8 @@ Kimi is agentic and must not be described as read-only.
 
 ### Scenario B — long prompt (a diff, a file, a spec)
 1. Write the full context to `/tmp/handoff.md` (question at the top, then the code/diff).
-2. Feed it via the per-CLI stdin form above.
+2. For a second opinion use the lane's call from "Second opinion or delegated work"; otherwise feed it
+   via the per-CLI stdin form above.
 3. Summarize the model's answer; quote its concrete file:line claims verbatim.
 
 ### Scenario C — Party Mode / Council Mode (ask everyone)
@@ -1409,13 +1489,13 @@ requested lanes:
 
 ```bash
 KIMI_MODEL="${HEADLESS_RELAY_KIMI_MODEL:-kimi-code/k3.1-pro}"
-# Define lane_run, glm_answer, fable_relay, kimi_relay_file, grok_relay, agy_run and AGY_RO first.
+# Define opinion_run, gpt_answer, glm_answer, gemini_answer, lane_run, fable_relay, kimi_relay_file and grok_relay first.
 # Slowest lanes first: GLM and Fable take minutes, Codex well under one.
 glm_answer /tmp/handoff.md > /tmp/ans-glm.md 2>/tmp/ans-glm.err &
 glm_pid=$!
 (export HEADLESS_RELAY_RECEIPT=/tmp/ans-fable.json; fable_relay /tmp/handoff.md --tools "" --strict-mcp-config) > /tmp/ans-fable.md 2>/tmp/ans-fable.err &
 fable_pid=$!
-lane_run 600 --stdin /tmp/handoff.md codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" > /tmp/ans-gpt.md 2>/tmp/ans-gpt.err &
+gpt_answer /tmp/handoff.md > /tmp/ans-gpt.md 2>/tmp/ans-gpt.err &
 gpt_pid=$!
 # Kimi: opt-in only, bounded file/deadline; preserve diagnostics and exact status.
 kimi_relay_file "/tmp/handoff.md" "$KIMI_MODEL" > /tmp/ans-kimi.md 2>/tmp/ans-kimi.err &
@@ -1435,7 +1515,7 @@ done
 wait
 # Gemini runs SEQUENTIALLY, AFTER the burst — agy 1.1.0 wedges inside a 3+ CLI burst (see below):
 # agy 1.3.x exits 0 with EMPTY output when it denied a tool, so an empty answer is a failure (3):
-if agy_run 600 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Neon (High)" --settings "$AGY_RO" > /tmp/ans-gemini.md 2>/tmp/ans-gemini.err; then gemini_status=0; else gemini_status=$?; fi
+if gemini_answer /tmp/handoff.md > /tmp/ans-gemini.md 2>/tmp/ans-gemini.err; then gemini_status=0; else gemini_status=$?; fi
 if [ "$gemini_status" -eq 0 ] && [ ! -s /tmp/ans-gemini.md ]; then gemini_status=3; fi
 printf '%s\n' "$gemini_status" > /tmp/ans-gemini.status
 ```
