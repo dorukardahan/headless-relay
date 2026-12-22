@@ -17,7 +17,7 @@ model id touches one place.
 | Alias | Provider family | Headless entry point (example) |
 |-------|-----------------|--------------------------------|
 | `codex` | OpenAI | `codex exec -s read-only --skip-git-repo-check -m gpt-6.3-astra -c model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}" </dev/null` |
-| `claude` | Anthropic | `claude -p --model <claude-model> --permission-mode plan --output-format json </dev/null` |
+| `claude` | Anthropic | `claude_relay -p "<prompt>" --model <claude-model> --permission-mode plan --output-format json` |
 | `glm` | Zhipu | a Claude-Code-style custom lane registered as `glm-custom`, see below |
 | `gemini` | Google | `agy_answer 300 -p "<prompt>" --model <agy-model> </dev/null` (adds the `AGY_RO` read-only rules; bare `agy -p` on agy 1.5.x can edit files), always solo |
 
@@ -27,7 +27,8 @@ Notes per lane:
   local config. Move to a write-capable sandbox only for a task that is meant to edit files.
 - **claude.** `--model <alias>` pins the model; without it the CLI uses its own default, which
   may not be the one you intended. `--permission-mode plan` keeps a review or reasoning call
-  read-only. Mind the Claude gate in [anthropic-terms.md](anthropic-terms.md).
+  read-only. `claude_relay` keeps the call in the caller's Claude Code setup (`CLAUDE_CONFIG_DIR`);
+  a bare `claude` can hit a shell function that switches it. Mind the Claude gate in [anthropic-terms.md](anthropic-terms.md).
 - **glm.** Some GLM setups ship a CLI that accepts the Claude Code flag set (`-p`,
   `--permission-mode`, `--output-format`) and points it at the GLM endpoint. Register it as a
   custom target (see [custom-targets.md](custom-targets.md)) rather than hard-coding it. Registry

@@ -188,6 +188,56 @@ def contract(text, quick=False):
     return count, failures
 
 
+# How people with several setups commonly wrap the CLI: plain `claude` always means the default setup.
+WRAPPER = 'claude() { ( unset CLAUDE_CONFIG_DIR; command claude "$@" ); }\n'
+
+
+def same_setup(text):
+    """The child must run in the caller's Claude Code setup, even when the shell wraps `claude`."""
+    helpers = [b for b in re.findall(r"```bash\n(.*?)\n```", text, re.S) if "claude_relay() (" in b or "fable_relay() (" in b]
+    if len(helpers) != 2:
+        raise AssertionError("expected the shipped claude_relay and fable_relay blocks")
+    failures, count = [], 0
+    with tempfile.TemporaryDirectory(prefix="claude-setup-", dir=os.environ.get("TMPDIR")) as tmp:
+        base = Path(tmp)
+        (base / "bin").mkdir()
+        (base / "bin/python3").symlink_to(sys.executable)
+        (base / "bin/cat").symlink_to(shutil.which("cat", path="/usr/bin:/bin"))
+        (base / "bin/claude").write_text(STUB)
+        (base / "bin/claude").chmod(0o700)
+        (base / "p.md").write_text("Review it.\n")
+        inside, outside = str(base / ".claude-2"), "/opt/claude setups/five"
+        pick = '( export CLAUDE_CONFIG_DIR="$OTHER"; %s )'
+        for shell in [s for s in ("/bin/sh", "/bin/bash", "/bin/zsh") if os.path.exists(s)]:
+            # Control: the wrapper really does move a bare call out of the caller's setup.
+            cases = [("bare call", "claude -p q", inside, None, None)]
+            for call in ("claude_relay -p q", 'fable_relay "$HOME/p.md"'):
+                name = call.split()[0]
+                cases += [(name + " in a setup under home", call, inside, inside, "config_dir=~/.claude-2 "),
+                          (name + " in a setup elsewhere", call, outside, outside, "config_dir=%s " % outside),
+                          (name + " in the default setup", call, None, None, None),
+                          (name + " with a chosen setup", pick % call, inside, outside, "config_dir=%s " % outside)]
+            for name, call, parent, want, shown in cases:
+                receipt, record = base / "argv.json", base / "run.json"
+                receipt.unlink(missing_ok=True)
+                record.unlink(missing_ok=True)
+                env = {"HOME": str(base), "PATH": str(base / "bin"), "ARGV_RECEIPT": str(receipt), "OTHER": outside,
+                       "HEADLESS_RELAY_ROOT": str(ROOT), "HEADLESS_RELAY_HEARTBEAT": "0", "HEADLESS_RELAY_RECEIPT": str(record)}
+                if parent:
+                    env["CLAUDE_CONFIG_DIR"] = parent
+                run = subprocess.run([shell, "-c", "set -eu\n" + WRAPPER + "\n".join(helpers) + "\n" + call], env=env, cwd=base,
+                                     capture_output=True, text=True, timeout=30)
+                got = json.loads(receipt.read_text(encoding="utf-8")) if receipt.exists() else {"config_dir": "did not run"}
+                count += 1
+                ok = run.returncode == 0 and got["config_dir"] == want
+                if name != "bare call":
+                    rec = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {"config_dir": "no receipt"}
+                    ok = ok and rec["config_dir"] == want and (shown in run.stderr if shown else "config_dir=" not in run.stderr)
+                if not ok:
+                    failures.append(f"{name}/{Path(shell).name}: rc={run.returncode} want={want!r} got={got['config_dir']!r} stderr={run.stderr[-300:]!r}")
+    return count, failures
+
+
 def main():
     text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     count, failures = contract(text)
@@ -197,6 +247,19 @@ def main():
             print(failure)
         return 1
     print(f"OK: {count} shipped Claude argv cases; native selection delegated, opaque override preserved")
+    count, failures = same_setup(text)
+    if failures:
+        print(f"FAIL: {len(failures)}/{count} same-setup cases")
+        for failure in failures[:6]:
+            print(failure)
+        return 1
+    print(f"OK: {count} same-setup cases; a shell function named claude cannot move the child to another setup")
+    for start in ("claude_relay() (\n", "fable_relay() (\n"):
+        if text.count(start) != 1:
+            raise AssertionError("mutation anchor missing or ambiguous: " + start.strip())
+        if not same_setup(text.replace(start, start + "  unset CLAUDE_CONFIG_DIR\n"))[1]:
+            raise AssertionError("mutation survived: setup dropped in " + start.strip())
+    print("OK: mutation rejected: setup dropped in claude_relay / fable_relay")
     helper, _ = shipped(text)
     with tempfile.TemporaryDirectory(prefix="claude-deadline-", dir=os.environ.get("TMPDIR")) as tmp:
         base = Path(tmp)
@@ -264,6 +327,9 @@ def main():
     for name, doc in (("SKILL.md", text), ("references/cli-reference.md", ref)):
         if re.search(r'^\s*(?:result=\$\(|sid=\$\()?claude -p ', doc, re.M):
             raise AssertionError(f"untested generic raw Claude call in {name}")
+    routing = (ROOT / "references/role-routing.md").read_text(encoding="utf-8")
+    if "| `claude` | Anthropic | `claude_relay " not in routing or re.search(r"\| `claude (?:-p|--print) ", routing):
+        raise AssertionError("role-routing.md must route the Claude lane through claude_relay")
     if '"--model", "claude-opus-5-5"' not in ref or '"modelUsage"' not in ref:
         raise AssertionError("deliberate served-model capability probe was lost")
     print("OK: generic examples use tested helper; explicit capability probe retained")

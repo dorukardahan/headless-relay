@@ -13,7 +13,8 @@ Claude lane (claude_relay, fable_relay):
   stream-json) on stdout, and prints one accounting line on stderr after every run: served
   model as Claude Code reports it (the requested id; it cannot prove the provider), duration,
   output tokens, total_cost_usd and why it stopped. A non-Anthropic ANTHROPIC_BASE_URL host is
-  named in a warning and as via= on the accounting line.
+  named in a warning and as via= on the accounting line. The child inherits CLAUDE_CONFIG_DIR, so
+  it runs in the caller's Claude Code setup; when that is set, config_dir= names it on the line.
   --budget adds --max-budget-usd in every case, unless the caller passed one ("0" or "none" = no
   cap). --default-budget adds it only when the child will bill metered credentials (an API key,
   a bearer token or a cloud provider), never for a subscription login; see metered_auth().
@@ -169,6 +170,19 @@ def base_url_host():
     if host == "api.anthropic.com":
         return None
     return host or "an unparseable host"
+
+
+def config_dir():
+    """CLAUDE_CONFIG_DIR as the child inherits it, or None for Claude Code's default setup."""
+    return os.environ.get("CLAUDE_CONFIG_DIR") or None
+
+
+def shown_path(path):
+    """One printable line, with the home directory shortened to ~."""
+    home = (os.environ.get("HOME") or "").rstrip("/")
+    if home and (path == home or path.startswith(home + "/")):
+        path = "~" + path[len(home):]
+    return "".join(c if c.isprintable() else "?" for c in path)
 
 
 def check_budget(value):
@@ -446,7 +460,7 @@ def finish_claude(name, verdict, status, st, fmt, cap, rec):
     served = {k: (v or {}).get("outputTokens") for k, v in ((res or {}).get("modelUsage") or {}).items()} \
         if isinstance((res or {}).get("modelUsage"), dict) else {}
     rec.update(budget_usd=cap, requested_model=st.model, served_models=served, api_key_source=st.auth,
-               base_url_host=base_url_host(),
+               base_url_host=base_url_host(), config_dir=config_dir(),
                output_tokens=usage.get("output_tokens"), est_cost_usd=(res or {}).get("total_cost_usd"),
                thinking_tokens_estimate=st.thinking, answer_chars=st.text_chars,
                subtype=(res or {}).get("subtype"))
@@ -454,9 +468,11 @@ def finish_claude(name, verdict, status, st, fmt, cap, rec):
     def account(stop):
         models = ",".join("%s(%s)" % (k, v) for k, v in served.items()) or "unreported"
         via = base_url_host()
-        note("%s served=%s%s duration=%.1fs output_tokens=%s est_cost_usd=%s (list-price estimate; plan usage "
+        setup = config_dir()
+        note("%s served=%s%s%s duration=%.1fs output_tokens=%s est_cost_usd=%s (list-price estimate; plan usage "
              "on a subscription unless usage credits apply) stop=%s"
-             % (name, models, " via=%s" % via if via else "", rec["duration_s"], rec["output_tokens"],
+             % (name, models, " via=%s" % via if via else "",
+                " config_dir=%s" % shown_path(setup) if setup else "", rec["duration_s"], rec["output_tokens"],
                 rec["est_cost_usd"], stop))
         if cap is None and st.auth not in (None, "", "none"):
             note("%s authenticated with %s and ran without a budget cap; set HEADLESS_RELAY_CLAUDE_BILLING=api "

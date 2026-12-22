@@ -2,7 +2,7 @@
 name: headless-relay
 description: Headless handoff guide for running other AI models from inside an agent session (any Agent Skills runtime - Claude Code, Codex, Grok Build, Cursor, OpenClaw, Hermes). Covers GPT (codex exec), GLM (opencode run or zcode --prompt), Kimi K3.1 Pro (default), K3.1 Pro Highspeed and K3 (native kimi -p), Grok (grok -p), Gemini (Antigravity agy -p), and Claude (claude -p or a subagent) - inline vs file prompts, parallel multi-model consensus, Party/Council Mode across every safely available built-in and custom lane, JSON output, session resume, image/video generation, video understanding (watching a clip), provider-terms compliance. Use for "ask codex", "ask GLM", "ask Kimi", "ask grok", "ask gemini", "ask Claude", "ask Fable", "second opinion", "cross-model review", "consensus", "party mode", "council mode", "ask everyone", "run all available models", "her şeyi dene", "hepsine sor", "compare models", "generate an image", "watch this video", "run headless", "ask another model".
 license: MIT. Complete terms in LICENSE.txt
-metadata: {"version": "3.6.1"}
+metadata: {"version": "3.7.0"}
 ---
 
 # headless-relay
@@ -22,7 +22,7 @@ the answer back. Follow these patterns exactly.
 | Kimi K3.1 Pro (default) / K3.1 Pro Highspeed / K3 | `kimi` (Kimi Code CLI) | `kimi -p` | Kimi membership through native device-code OAuth (`kimi login`) |
 | Grok | `grok` (xAI Grok Build) | `grok -p` — via the `grok_relay` helper (empty `HOME` + clean temp `GROK_HOME` so it can't read your other tools' config or grok's own global rules; see the next section) | SuperGrok (`grok login`) or `XAI_API_KEY` |
 | Gemini | `agy` (Google Antigravity CLI; the standalone Gemini CLI is not a drop-in lane, see [references/cli-reference.md](references/cli-reference.md)) | `agy -p` / `--print` | Google account via the Antigravity app/CLI |
-| Claude | `claude` (Claude Code) | `claude -p`, or the harness's native subagent | Anthropic auth of the current session |
+| Claude | `claude` (Claude Code) | `claude_relay` / `fable_relay` (run `claude -p` in the caller's setup), or the harness's native subagent | Anthropic auth of the current session |
 
 ## Kimi text relay — isolate the working directory
 
@@ -760,6 +760,19 @@ installed and set `HEADLESS_RELAY_ROOT` to its absolute path, as for the Kimi la
   keeps the thinking estimate and streamed characters.
 - **stdin** is `/dev/null`, so a headless call never waits on an open pipe; put context in the
   prompt (command substitution of a file, as in the examples).
+- **Setup (config directory).** Claude Code keeps one login, settings, CLAUDE.md, memory and
+  session history per config directory; `CLAUDE_CONFIG_DIR` selects it. The child runs in the
+  **same setup as the session that called it**: it inherits the variable, and the runner starts
+  the `claude` binary itself, so a shell function or alias named `claude` cannot switch it. A bare
+  `claude -p` typed in the agent's shell has no such protection: people with several setups often
+  wrap `claude` in a function that resets `CLAUDE_CONFIG_DIR`, and the call then runs on another
+  account with other rules. Use the helpers; for a one-off outside them write `command claude`.
+  When the variable is set, the accounting line shows `config_dir=<path>` (home as `~`) and the
+  receipt has `config_dir`; neither names a directory for the default setup. To pick a setup on
+  purpose, for example from a harness that is not Claude Code, set it in a subshell:
+  `(export CLAUDE_CONFIG_DIR="$HOME/.claude-2"; claude_relay -p "...")`, or `unset` it there for
+  the default setup. `fable_relay` uses the caller's setup for login and limits too, but its
+  isolation still skips CLAUDE.md, settings and memory; `HEADLESS_RELAY_CLAUDE_ISOLATE=0` loads them.
 - **Endpoint.** The child inherits the caller's environment, including `ANTHROPIC_BASE_URL` and
   any token, and isolation does not change that (it drops settings files, not environment
   variables). A Claude Code profile that points at another provider exports these to every shell
@@ -2017,6 +2030,7 @@ while a same-provider second opinion should stay in-session as a subagent.
 | agy `-p` never returns when launched inside a parallel multi-CLI burst | Known agy 1.1.0 timing bug (solo/pairwise runs are reliable) — run the Gemini lane sequentially around the burst, and always cap it with a timeout. agy-only lanes for independent jobs are a separate observed case (Scenario C, "Batch jobs: parallel agy lanes"), not a retest of this bug |
 | GLM cites a CI/workflow/env change not in the diff | Known GLM infra-hallucination — verify against the actual file before acting |
 | A CLI is missing or unauthenticated | Report it and skip that model; do not substitute another silently |
+| A Claude run used another setup (wrong account, rules or memory) | It was started as a bare `claude` and a shell function or alias reset `CLAUDE_CONFIG_DIR`. Use `claude_relay` / `fable_relay`, or `command claude` for a one-off, and check `config_dir=` on the accounting line |
 | A non-Anthropic harness (OpenClaw / Hermes) triggered this skill | Apply the graded Claude gate: never reuse subscription auth in a foreign client, never do competing-model work; occasional handoffs into the genuine `claude -p` are tolerated today (keep volume low). When in doubt, use Codex / GLM / Grok / Gemini. See [references/anthropic-terms.md](references/anthropic-terms.md) |
 
 See [references/cli-reference.md](references/cli-reference.md) for the full table.
