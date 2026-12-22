@@ -153,6 +153,8 @@ def main(argv):
     os.environ.update(env)
     for name in drop:
         os.environ.pop(name, None)
+    if os.environ.get("HEADLESS_RELAY_RECEIPT"):  # relative to the caller, not to the work directory
+        os.environ["HEADLESS_RELAY_RECEIPT"] = os.path.abspath(os.environ["HEADLESS_RELAY_RECEIPT"])
     seconds = os.environ.get("HEADLESS_RELAY_%s_TIMEOUT" % lane.upper()) or "600"
     back, work = os.getcwd(), tempfile.mkdtemp(prefix="headless-relay-")
     os.chdir(work)

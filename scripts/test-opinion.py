@@ -184,6 +184,9 @@ def runner(tmp):
         check(f"{mode} returns {want}", run.returncode == want and run.stdout == b"", (run.returncode, run.err))
     check("a missing CLI returns 127", box.run("gemini", "brief.md").returncode == 127, "")
     check("a missing brief is a usage error", box.run("gpt", "none.md").returncode == 2, "")
+    run = box.run("glm", "brief.md", HEADLESS_RELAY_RECEIPT="receipt.json")
+    receipt = box.repo / "receipt.json"
+    check("a relative receipt path stays in the caller's directory", receipt.exists() and json.loads(receipt.read_text())["status"] == 0, run.err)
     (box.repo / "a-file").write_text("x")
     run = box.run("glm", "brief.md", HEADLESS_RELAY_HOME=str(box.repo / "a-file"))
     check("an unusable clean home is one line, not a traceback", run.returncode == 1 and "refusing" in run.err and "Traceback" not in run.err, run.err)
