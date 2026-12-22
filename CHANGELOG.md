@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-22
+
+For people with more than one Claude Code setup: a Claude lane runs in the setup of the session that called it.
+
+### Added
+
+- The `claude_relay` / `fable_relay` accounting line shows `config_dir=<path>` when `CLAUDE_CONFIG_DIR` is set (home as `~`), and the JSON receipt has `config_dir` (`null` for the default setup).
+- SKILL.md documents the rule: the child uses the caller's config directory, so its login, limits and session history. It also shows how to pick another setup on purpose, and has a troubleshooting row.
+- `scripts/test-claude-target.py` wraps `claude` in a shell function that resets `CLAUDE_CONFIG_DIR` and checks both helpers under sh, bash and zsh. The bare call in the same shell does lose the setup, which the test uses as its control.
+
+### Changed
+
+- `references/role-routing.md` routes the Claude lane through `claude_relay`. It showed a bare `claude -p`, which such a shell function sends to another setup.
+
+### Unchanged
+
+- The helpers already started the `claude` binary directly and passed the environment on, so their behavior does not change. `fable_relay` isolation still skips CLAUDE.md, settings and memory by default.
+
+### Verification and limits
+
+- Offline: all nine `scripts/regression-*.sh` pass; the 27 new same-setup cases run under sh, bash and zsh, and dropping `CLAUDE_CONFIG_DIR` in either helper fails them. `scripts/test-grok-runtime.sh` was not run, because the Grok helpers did not change.
+- Live on 2026-12-22 (macOS, Claude Code 2.1.355, two setups on different accounts, zsh with a `claude` function that unsets `CLAUDE_CONFIG_DIR`): from a session in the second setup, `claude_relay` and `fable_relay` wrote their session to that setup, and `claude_relay` with the variable unset wrote to the default one. A bare `claude -p` from the same shell went to the default setup.
+
 ## [3.6.1] - 2026-12-13
 
 ### Fixed
