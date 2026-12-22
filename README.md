@@ -34,6 +34,8 @@ that current Grok versions automatically upload your entire repository.
 
 - **Second opinions**: hand a diff, a bug, a PR review, or a design question to GPT, GLM,
   Kimi, Grok, Gemini, or Claude
+- **Independent by design**: a second opinion from GPT, GLM, Gemini or Claude sees your brief, not your
+  global rules, skills or MCP tools, and still uses the login you already have
 - **Consensus**: send the same prompt to several models in parallel and compare answers
 - **Party / Council Mode**: explicitly ask every safely available built-in and custom lane the
   same canonical user brief, including independent native subagents for same-provider lanes;
@@ -88,6 +90,8 @@ lives in `references/reprompter-relay.md`.
 | `scripts/regression-claude-target.sh` / `scripts/test-claude-target.py` | Offline stdlib Python regression: executes the shipped Claude helper with a stream-json stub under sh/bash, synthetic settings/profiles, and missing/poisoned jq. Tests native delegation (no effort sent), opaque overrides (including printable `[1m]`), the Opus `xhigh` default and its override, billing-aware caps, the deadline argument, the accounting line, a deadline that returns 124, resume/error propagation, the caller's setup (`CLAUDE_CONFIG_DIR`) surviving a shell function named `claude` under sh/bash/zsh, and negative mutations; no real Claude or network. |
 | `scripts/regression-fable-target.sh` / `scripts/test-fable-target.py` | Offline stdlib Python regression for the shipped `fable_relay` / `fable_relay_deep` helpers under sh/bash with a stream-json `claude` stub: council mode (`high`, no `ultrathink`, 600 s; `xhigh` for an Opus model) and deep mode (`max` + `ultrathink`, 1200 s), billing-aware caps (none on a subscription login, $2 / $5 with an API key, an explicit budget always wins), env overrides, isolation flags, `CLAUDE_CODE_EFFORT_LEVEL` forced for the child, a deadline that kills a grandchild and returns 124, a budget-cap stop that returns 4, and negative mutations; no real Claude or network. |
 | `scripts/relay_run.py` | Bounded lane runner behind `claude_relay`, `fable_relay` and `lane_run`: own process group, deadline kill (124), empty output is a failure (3), stream-json heartbeat and an accounting line for Claude runs |
+| `scripts/opinion.py` | Second opinions from a clean home under `~/.headless-relay`: no global rules, skills, MCP servers or repo files, tools off, your existing login. Runs on macOS, Linux and Windows |
+| `scripts/test-opinion.py` | Offline regression for `opinion.py` and the runner's deadline, exit codes and UTF-8 output with stub CLIs; no shell needed, runs on macOS, Linux and Windows in CI (`.github/workflows/test.yml`) |
 | `scripts/regression-lane-run.sh` / `scripts/test-lane-run.py` | Offline regression for `lane_run` and `glm_answer` with stub CLIs: deadline kill, empty-output rule, status passthrough, `--stdin`, and the single OpenCode-to-ZCode GLM fallback, which must pass `--mode plan` (never yolo) and run from an empty non-git temp directory |
 | `scripts/regression-agy-batch.sh` / `scripts/test-agy-batch.py` | Offline regression for the agy batch sketch in SKILL.md with a stub `agy_run`, under `/bin/bash`, `bash` on PATH and any shell in `HEADLESS_RELAY_TEST_SHELLS` (e.g. a bash 3.2 build): agy runs from the item folder with `--add-dir "$PWD"` and a prompt naming `clip.mp4`; refusals, `NO CLIP`, empty and failed answers are never published; a failed item is tried twice per launch; stale claims are reclaimed by one lane; the lane PID is recorded without `$BASHPID`; negative mutations |
 | `LICENSE.txt` | MIT license |
@@ -108,7 +112,7 @@ agent's skills directory:
 | Nous Research Hermes | `~/.hermes/skills/headless-relay/` (also scans `~/.agents/skills/`) |
 | Cursor, ZCode, and other agentskills.io-compatible runtimes | check your agent's skills directory convention; the skill has no platform-specific syntax |
 
-This README describes v3.7.0. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
+This README describes v3.8.0. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
 limitations, and the [Releases](https://github.com/dorukardahan/headless-relay/releases) page for
 published tags.
 
@@ -119,8 +123,8 @@ git clone --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude
 ```
 
 To pin a release instead, add `--branch <tag>` with a tag listed on the Releases page, for
-example `--branch v3.6.1`. **`--branch v3.7.0` needs the v3.7.0 release:** until that tag is
-published, the command fails with "Remote branch v3.7.0 not found".
+example `--branch v3.7.0`. **`--branch v3.8.0` needs the v3.8.0 release:** until that tag is
+published, the command fails with "Remote branch v3.8.0 not found".
 
 ## Requirements
 

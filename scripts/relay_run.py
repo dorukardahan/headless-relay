@@ -35,21 +35,26 @@ otherwise the command's own status.
 The child leads its own process group and is not reaped until the group has had TERM and then
 KILL, so its PID/PGID cannot be reused while it is signalled (the scripts/kimi_relay.py
 pattern). Processes that move to another session or group escape. This is not a sandbox.
+On Windows a job object takes the place of the process group: it is terminated at the deadline, on
+an interrupt and when the runner itself dies, and it takes the child's descendants with it.
 stdin is /dev/null unless --stdin names a file: a headless call never waits on an open pipe.
 """
 import json
 import os
+import queue
 import re
 import select
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 
 CAPTURE_LIMIT = 64 * 1024 * 1024
 TAG = "relay-run"
+WINDOWS = os.name == "nt"
 
 
 class Usage(Exception):
@@ -136,6 +141,60 @@ def cancel_group(proc):
         raise RuntimeError("process-group ownership changed")
     signal_group(proc.pid, signal.SIGKILL)
     return proc.wait()
+
+
+class WindowsJob:
+    """A job object that holds the child and everything it starts; closing it kills them all."""
+
+    def __init__(self, proc):
+        import ctypes
+        from ctypes import wintypes
+
+        class Basic(ctypes.Structure):
+            _fields_ = [("process_time", wintypes.LARGE_INTEGER), ("job_time", wintypes.LARGE_INTEGER),
+                        ("limit_flags", wintypes.DWORD), ("min_set", ctypes.c_size_t), ("max_set", ctypes.c_size_t),
+                        ("active_processes", wintypes.DWORD), ("affinity", ctypes.c_size_t),
+                        ("priority", wintypes.DWORD), ("scheduling", wintypes.DWORD)]
+
+        class Extended(ctypes.Structure):
+            _fields_ = [("basic", Basic), ("io", ctypes.c_ulonglong * 6), ("process_memory", ctypes.c_size_t),
+                        ("job_memory", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
+
+        api = ctypes.WinDLL("kernel32", use_last_error=True)
+        api.CreateJobObjectW.restype = wintypes.HANDLE
+        api.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        api.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        api.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        api.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        self.api, self.handle = api, api.CreateJobObjectW(None, None)
+        limits = Extended()
+        limits.basic.limit_flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        ok = self.handle and api.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)) \
+            and api.AssignProcessToJobObject(self.handle, int(proc._handle))
+        if not ok:
+            error = ctypes.get_last_error()
+            proc.kill()
+            proc.wait()
+            raise RuntimeError("could not put the child in a job object (Windows error %d)" % error)
+
+    def cancel(self, proc):
+        status = proc.poll()
+        self.api.TerminateJobObject(self.handle, 1)
+        return proc.wait() if status is None else status
+
+
+def check_shim(exe, args):
+    """cmd.exe re-reads the arguments of a .cmd/.bat shim, so some characters would change or run."""
+    if exe.lower().endswith((".cmd", ".bat")) and any(c in a for a in args for c in '"%!^&|<>\r\n'):
+        raise Usage("%s is a batch-file shim, and Windows would change the quotes, line breaks or symbols in these "
+                    "arguments; install the CLI's native .exe, or pass the prompt with --stdin" % os.path.basename(exe))
+
+
+def console():
+    """Windows pipes default to a legacy code page and CRLF; an answer must leave as UTF-8."""
+    if WINDOWS:
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+        sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
 # Credentials that Claude Code ranks above a subscription login and that bill per token
@@ -338,27 +397,42 @@ def run(opts, cmd):
             raise Usage("--budget, --default-budget and --isolate need --claude")
         fmt, stream = None, None
     name = os.path.basename(cmd[0])
-    if os.name != "posix" or not all(hasattr(os, n) for n in ("waitid", "WNOWAIT", "WEXITED", "WNOHANG", "P_PID")):
-        note("POSIX waitid(WNOWAIT) required; refusing")
+    if not WINDOWS and not all(hasattr(os, n) for n in ("waitid", "WNOWAIT", "WEXITED", "WNOHANG", "P_PID")):
+        note("POSIX waitid(WNOWAIT) or Windows required; refusing")
         return 1
     exe = shutil.which(cmd[0])
     if exe is None:
         note("%s: command not found" % cmd[0])
         return 127
+    if WINDOWS:
+        check_shim(exe, cmd[1:])
     stdin = subprocess.DEVNULL
     if opts["stdin"] is not None:
         stdin = open(opts["stdin"], "rb")  # an unreadable file is a usage error (OSError -> 1)
     stopped = []
-    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, lambda n, f: stopped.append(n))
-    signal.signal(signal.SIGCHLD, signal.SIG_DFL)  # an inherited SIG_IGN would auto-reap the child
+    for s in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, s):
+            signal.signal(getattr(signal, s), lambda n, f: stopped.append(n))
+    if not WINDOWS:
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)  # an inherited SIG_IGN would auto-reap the child
     start = time.monotonic()
     proc = subprocess.Popen([exe] + cmd[1:], stdin=stdin, stdout=subprocess.PIPE,
                             start_new_session=True)
     if stdin is not subprocess.DEVNULL:
         stdin.close()
     fd = proc.stdout.fileno()
-    os.set_blocking(fd, False)
+    if WINDOWS:  # select() cannot wait on a pipe there, so a thread reads it
+        job, chunks = WindowsJob(proc), queue.Queue(maxsize=64)
+
+        def reader():
+            while True:
+                chunk = os.read(fd, 65536)
+                chunks.put(chunk)
+                if not chunk:
+                    return
+        threading.Thread(target=reader, daemon=True).start()
+    else:
+        os.set_blocking(fd, False)
     captured, pending, eof, size = [], b"", False, 0
     verdict = None
     next_beat = start + beat if beat else None
@@ -382,7 +456,16 @@ def run(opts, cmd):
         end = time.monotonic() + wait
         while not eof:
             left = end - time.monotonic()
-            if select.select([fd], [], [], max(0.0, min(left, 0.2)))[0]:
+            if WINDOWS:
+                try:
+                    chunk = chunks.get(timeout=max(0.001, min(left, 0.2)))
+                except queue.Empty:
+                    chunk = None
+                if chunk == b"":
+                    eof = True
+                elif chunk:
+                    feed(chunk)
+            elif select.select([fd], [], [], max(0.0, min(left, 0.2)))[0]:
                 try:
                     chunk = os.read(fd, 65536)
                 except BlockingIOError:
@@ -413,11 +496,12 @@ def run(opts, cmd):
                 drain(min(0.2, start + secs - now))
             else:
                 time.sleep(0.05)
-            if os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+            if (proc.poll() if WINDOWS else
+                    os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)) is not None:
                 drain(0)  # what the child wrote before it exited
                 break
     finally:
-        status = cancel_group(proc)
+        status = job.cancel(proc) if WINDOWS else cancel_group(proc)
         drain(2)  # the group is gone, so nothing holds the pipe open any longer
         if stream is not None and pending.strip():
             stream.line(pending)
@@ -540,6 +624,7 @@ def finish_claude(name, verdict, status, st, fmt, cap, rec):
 
 
 def main():
+    console()
     try:
         opts, cmd = parse(sys.argv[1:])
         return run(opts, cmd)

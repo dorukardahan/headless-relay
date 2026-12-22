@@ -186,8 +186,9 @@ GPT_EFFORT='model_reasoning_effort="${HEADLESS_RELAY_GPT_EFFORT:-high}"'
 for want in \
   "SKILL.md|codex exec $GPT_MODEL -c $GPT_EFFORT \"your question here\"" \
   "SKILL.md|codex exec $GPT_MODEL -c $GPT_EFFORT < /tmp/handoff.md" \
-  "SKILL.md|lane_run 600 --stdin /tmp/handoff.md codex exec $GPT_MODEL -c $GPT_EFFORT >" \
-  "references/party-mode.md|lane_run 600 --stdin brief codex exec $GPT_MODEL -c $GPT_EFFORT" \
+  "SKILL.md|gpt_answer /tmp/handoff.md >" \
+  "scripts/opinion.py|\"-c\", \"model=gpt-6.3-astra\"" \
+  "scripts/opinion.py|\"-c\", \"model_reasoning_effort=\" + effort" \
   "references/role-routing.md|-m gpt-6.3-astra -c $GPT_EFFORT </dev/null" \
   "SKILL.md|-c approval_policy=\"never\" $GPT_MODEL -c $GPT_EFFORT" \
   "SKILL.md|codex exec review $GPT_MODEL -c $GPT_EFFORT --uncommitted"; do

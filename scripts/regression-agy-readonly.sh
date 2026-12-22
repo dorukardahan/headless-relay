@@ -58,8 +58,11 @@ for f in "$SKILL" "$ROOT/references/cli-reference.md"; do
   grep -q -- '--settings "\$AGY_RO"' "$T/watch" || fail "watch_clip lacks AGY_RO in ${f#"$ROOT"/}"
   ! grep -v '^[[:space:]]*#' "$T/watch" | grep -q -- '--mode plan' || fail "watch_clip still uses --mode plan in ${f#"$ROOT"/}"
 done
-grep -q 'agy_run 600 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Neon (High)" --settings "$AGY_RO"' "$SKILL" \
-  || fail "consensus Gemini example lacks AGY_RO or the Neon pin"
+grep -q '^if gemini_answer /tmp/handoff.md >' "$SKILL" \
+  || fail "consensus Gemini example does not use gemini_answer"
+grep -q '"read_file(\*)", "write_file(\*)", "command(\*)", "execute_url(\*)", "mcp(\*)"' "$ROOT/scripts/opinion.py" \
+  && grep -q '"gemini-4-neon-high"' "$ROOT/scripts/opinion.py" \
+  || fail "scripts/opinion.py lost a Gemini deny rule or the Neon pin"
 grep -q 'text=$(cd "$1" && agy_run 900 -p "$P" --model gemini-4-neon-high --add-dir "$PWD" --settings "$AGY_RO"' "$SKILL" \
   || fail "parallel agy batch lacks AGY_RO, the Neon pin or the item-folder cd"
 

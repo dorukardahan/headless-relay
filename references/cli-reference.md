@@ -875,7 +875,8 @@ subagent writes the image.
   `--disable-slash-commands`, which only stops slash-command and skill expansion in the prompt.
   The changelog documents no setting that turns discovery off, and with a temporary `HOME` the
   CLI lost its sign-in (`agy models` printed nothing). Skill names and descriptions are part of
-  every Gemini relay call's context.
+  the context of every `agy_run` and `agy_answer` call. On macOS the sign-in is in the Keychain, so a
+  `HOME` with a link to `~/Library/Keychains` keeps it; `gemini_answer` does that (1.6.1).
 - `AGY_RO` still holds on 1.5.17: asked to create a file, append to one and `touch` a file outside
   the workspace, the run changed nothing and explained the denials.
 - `agy models` on this account listed Gemini 4 Neon (low/medium/high/xhigh), Carbon

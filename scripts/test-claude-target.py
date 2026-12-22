@@ -151,6 +151,8 @@ def contract(text, quick=False):
             ("opus-explicit", {"HEADLESS_RELAY_CLAUDE_MODEL": opus, "HEADLESS_RELAY_CLAUDE_EFFORT": "high"}, [], ["-p", "q", "--model", opus, "--effort", "high"] + tail, "high"),
             ("native-explicit", {"HEADLESS_RELAY_CLAUDE_EFFORT": "medium"}, [], ["-p", "q", "--effort", "medium"] + tail, "medium"),
             ("opus-caller-effort", {"HEADLESS_RELAY_CLAUDE_MODEL": opus}, ["--effort", "low"], ["-p", "q", "--effort", "low", "--model", opus] + tail, None),
+            ("isolate-opt-in", {"HEADLESS_RELAY_CLAUDE_ISOLATE": "1"}, [], ["-p", "q"] + tail + ["--setting-sources", "", "--safe-mode"], None),
+            ("isolate-off", {"HEADLESS_RELAY_CLAUDE_ISOLATE": "0"}, [], ["-p", "q"] + tail, None),
             ("sonnet-no-effort", {"HEADLESS_RELAY_CLAUDE_MODEL": "claude-sonnet-5-5"}, [], ["-p", "q", "--model", "claude-sonnet-5-5"] + tail, None),
             ("parent-effort-native", {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, [], ["-p", "q"] + tail, "low"),
             ("parent-effort-caller-flag", {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, ["--effort", "max"], ["-p", "q", "--effort", "max"] + tail, None),
@@ -303,7 +305,7 @@ def main():
     print(f"OK: claude_relay deadline holds while stdout stays busy (124 in {took:.1f}s)")
     # Semantic mutations must fail against the same actual-block harness.
     mutations = {
-        "forced default": ('"$bo" "$bv" -- "$@"', '"$bo" "$bv" -- "$@" --model always-wrong'),
+        "forced default": ('"$bo" "$bv" $iso -- "$@"', '"$bo" "$bv" $iso -- "$@" --model always-wrong'),
         "cap on subscription": ('  bo=--default-budget bv=5\n  if [ -n "${HEADLESS_RELAY_CLAUDE_BUDGET_USD', '  bo=--budget bv=5\n  if [ -n "${HEADLESS_RELAY_CLAUDE_BUDGET_USD'),
         "no default cap with api key": ('  bo=--default-budget bv=5\n  if [ -n "${HEADLESS_RELAY_CLAUDE_BUDGET_USD', '  bo=--budget bv=none\n  if [ -n "${HEADLESS_RELAY_CLAUDE_BUDGET_USD'),
         "explicit budget ignored": ('then bo=--budget bv=$HEADLESS_RELAY_CLAUDE_BUDGET_USD; fi', 'then :; fi'),
