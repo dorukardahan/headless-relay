@@ -79,7 +79,7 @@ class Box:
             (self.home / f).write_text("# Global rules\n")
         (self.home / ".codex/auth.json").write_text("token-1")
         (self.repo / "AGENTS.md").write_text("# Project rules\n")
-        (self.repo / "brief.md").write_text(BRIEF, encoding="utf-8")
+        (self.repo / "brief.md").write_bytes(BRIEF.encode("utf-8"))
         self.log = base / "stub.json"
         for name in clis:
             script = self.bin / (name + (".py" if WINDOWS else ""))
