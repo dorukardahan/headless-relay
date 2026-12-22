@@ -144,9 +144,14 @@ def cancel_group(proc):
 
 
 class WindowsJob:
-    """A job object that holds the child and everything it starts; closing it kills them all."""
+    """A job object that holds the child and everything it starts; closing it kills them all.
 
-    def __init__(self, proc):
+    The child must be created suspended: it enters the job before it can start or finish anything.
+    """
+
+    SUSPENDED = 0x4  # CREATE_SUSPENDED
+
+    def __init__(self):
         import ctypes
         from ctypes import wintypes
 
@@ -166,16 +171,25 @@ class WindowsJob:
         api.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
         api.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
         api.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
-        self.api, self.handle = api, api.CreateJobObjectW(None, None)
+        self.api, self.error = api, ctypes.get_last_error
+        self.resume = ctypes.WinDLL("ntdll").NtResumeProcess
+        self.resume.argtypes = [wintypes.HANDLE]
+        self.handle = api.CreateJobObjectW(None, None)
         limits = Extended()
         limits.basic.limit_flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        ok = self.handle and api.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)) \
-            and api.AssignProcessToJobObject(self.handle, int(proc._handle))
-        if not ok:
-            error = ctypes.get_last_error()
-            proc.kill()
-            proc.wait()
-            raise RuntimeError("could not put the child in a job object (Windows error %d)" % error)
+        if not self.handle or not api.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            raise RuntimeError("could not create a job object (Windows error %d)" % self.error())
+
+    def adopt(self, proc):
+        step = "enter the job object"
+        if self.api.AssignProcessToJobObject(self.handle, int(proc._handle)):
+            step = "resume"
+            if self.resume(int(proc._handle)) == 0:
+                return
+        error = self.error()
+        proc.kill()
+        proc.wait()
+        raise RuntimeError("the child could not %s (Windows error %d)" % (step, error))
 
     def cancel(self, proc):
         status = proc.poll()
@@ -416,13 +430,16 @@ def run(opts, cmd):
     if not WINDOWS:
         signal.signal(signal.SIGCHLD, signal.SIG_DFL)  # an inherited SIG_IGN would auto-reap the child
     start = time.monotonic()
-    proc = subprocess.Popen([exe] + cmd[1:], stdin=stdin, stdout=subprocess.PIPE,
-                            start_new_session=True)
+    job = WindowsJob() if WINDOWS else None
+    how = {"creationflags": WindowsJob.SUSPENDED} if WINDOWS else {"start_new_session": True}
+    proc = subprocess.Popen([exe] + cmd[1:], stdin=stdin, stdout=subprocess.PIPE, **how)
+    if WINDOWS:
+        job.adopt(proc)
     if stdin is not subprocess.DEVNULL:
         stdin.close()
     fd = proc.stdout.fileno()
     if WINDOWS:  # select() cannot wait on a pipe there, so a thread reads it
-        job, chunks = WindowsJob(proc), queue.Queue(maxsize=64)
+        chunks = queue.Queue(maxsize=64)
 
         def reader():
             while True:
