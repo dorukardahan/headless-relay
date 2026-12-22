@@ -184,6 +184,10 @@ def runner(tmp):
         check(f"{mode} returns {want}", run.returncode == want and run.stdout == b"", (run.returncode, run.err))
     check("a missing CLI returns 127", box.run("gemini", "brief.md").returncode == 127, "")
     check("a missing brief is a usage error", box.run("gpt", "none.md").returncode == 2, "")
+    (box.repo / "a-file").write_text("x")
+    run = box.run("glm", "brief.md", HEADLESS_RELAY_HOME=str(box.repo / "a-file"))
+    check("an unusable clean home is one line, not a traceback", run.returncode == 1 and "refusing" in run.err and "Traceback" not in run.err, run.err)
+    check("a relative clean home is a usage error", box.run("glm", "brief.md", HEADLESS_RELAY_HOME="rel").returncode == 2, "")
     check("an unknown lane is a usage error", box.run("kimi", "brief.md").returncode == 2, "")
     run = box.run("--deadline", "20", "--", "codex", "-c", 'model="x"', script="relay_run.py", STUB_MODE="rc0")
     check("a quoted argument reaches a real binary, and a .cmd shim is refused",

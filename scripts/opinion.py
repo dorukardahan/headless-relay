@@ -174,3 +174,6 @@ if __name__ == "__main__":
     except relay_run.Usage as exc:
         relay_run.note(str(exc))
         sys.exit(2)
+    except (OSError, RuntimeError, ValueError) as exc:
+        relay_run.note("refusing: %s" % exc)
+        sys.exit(1)
