@@ -26,11 +26,9 @@ else:
     print("answer: " + data)
 PY
 for name in opencode claude; do
-  if [ -n "$windows" ]; then
-    printf '@%s "%%~dp0stub.py" %%*\r\n' "$py" > "$T/bin/$name.cmd"
-  else
-    printf '#!/bin/sh\nexec %s "%s" "$@"\n' "$py" "$T/bin/stub.py" > "$T/bin/$name" && chmod +x "$T/bin/$name"
-  fi
+  # npm installs both on Windows: a sh script, which Git Bash finds, and a .cmd shim, which Python runs.
+  printf '#!/bin/sh\nexec %s "%s" "$@"\n' "$py" "$T/bin/stub.py" > "$T/bin/$name" && chmod +x "$T/bin/$name"
+  [ -z "$windows" ] || printf '@%s "%%~dp0stub.py" %%*\r\n' "$py" > "$T/bin/$name.cmd"
 done
 export PATH="$T/bin:$PATH"
 . "$T/helpers.sh"
