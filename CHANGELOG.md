@@ -23,7 +23,7 @@ For people with more than one Claude Code setup: a Claude lane runs in the setup
 ### Verification and limits
 
 - Offline: all nine `scripts/regression-*.sh` pass; the 27 new same-setup cases run under sh, bash and zsh, and dropping `CLAUDE_CONFIG_DIR` in either helper fails them. `scripts/test-grok-runtime.sh` was not run, because the Grok helpers did not change.
-- Live on 2026-12-22 (macOS, Claude Code 2.1.355, two setups on different accounts, zsh with a `claude` function that unsets `CLAUDE_CONFIG_DIR`): from a session in the second setup, `claude_relay` and `fable_relay` wrote their session to that setup, and `claude_relay` with the variable unset wrote to the default one. A bare `claude -p` from the same shell went to the default setup.
+- Live on 2026-12-22 (macOS, Claude Code 2.1.352, two setups on different accounts, zsh with a `claude` function that unsets `CLAUDE_CONFIG_DIR`): from a session in the second setup, `claude_relay` and `fable_relay` wrote their session to that setup, and `claude_relay` with the variable unset wrote to the default one. A bare `claude -p` from the same shell went to the default setup.
 
 ## [3.6.1] - 2026-12-13
 
