@@ -1043,12 +1043,16 @@ AGY_RO='{"permissions":{"deny":["write_file(*)","command(*)","execute_url(*)","m
 # gemini_answer uses), for runs that open a file. agy 1.5.16+ loads ~/.agents/skills: asked to watch a
 # clip, Gemini may first open a matching skill there, the read is refused because the file is outside
 # the workspace, and the run ends empty. On macOS the folder links to your Keychains, where agy keeps
-# the login; elsewhere run `HOME="$(agy_home)" agy login` once if agy asks for it.
+# the login. Without a login it stops here with exit 5 and prints the command to run: a headless agy
+# that is not signed in opens a Google sign-in window in your browser.
 agy_home() (
   h="${HEADLESS_RELAY_HOME:-$HOME/.headless-relay}/agy"
   mkdir -p "$h" && chmod 700 "$h" || exit 1
   if [ "$(uname)" = Darwin ] && [ ! -e "$h/Library/Keychains" ]; then
     mkdir -p "$h/Library" && ln -sfn "$HOME/Library/Keychains" "$h/Library/Keychains" || exit 1
+  fi
+  if [ -z "${GEMINI_API_KEY:-}" ] && ! HOME=$h agy login --status </dev/null >/dev/null 2>&1; then
+    echo "agy_home: no agy login in the clean home; run once: HOME='$h' agy login" >&2; exit 5
   fi
   printf '%s\n' "$h"
 )
@@ -1393,7 +1397,7 @@ watch_clip() (   # subshell: its own EXIT trap, so each clip's workspace is remo
   # AGY_RO keeps it answer-only; on agy 1.5.13 `--mode plan` ended this prompt empty
   # agy_home keeps your own skills out of the run; --no-server (agy 1.6.0+) keeps a shared agy server,
   # which runs with your real home, from answering instead
-  H=$(agy_home) || exit 1
+  H=$(agy_home) || exit
   out=$(cd "$W" && HOME=$H AGY_CLI_DISABLE_AUTO_UPDATE=true agy_run 300 -p "$P" --no-server \
     --model gemini-4-neon-high --add-dir "$W" --sandbox --settings "$AGY_RO" </dev/null)
   rc=$?; [ "$rc" -eq 0 ] || exit "$rc"

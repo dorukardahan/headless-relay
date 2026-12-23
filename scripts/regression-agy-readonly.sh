@@ -23,6 +23,7 @@ mkdir "$T/bin"
 cat > "$T/bin/agy" <<'EOF'
 #!/bin/sh
 for a in "$@"; do printf '%s\n' "$a"; done > "$AGY_STUB_ARGS"
+[ "$1" != login ] || exit "${AGY_STUB_LOGIN:-0}"
 [ -n "${AGY_STUB_EMPTY:-}" ] || printf 'stub answer\n'
 EOF
 chmod +x "$T/bin/agy"
@@ -75,6 +76,9 @@ mkdir -p "$T/user/Library/Keychains"
 for _ in 1 2; do
   h=$(HOME="$T/user" HEADLESS_RELAY_HOME= bash -c '. "$1"; agy_home' _ "$T/helpers.sh") || fail "agy_home failed"
 done
+# Not signed in: stop before a run, because a headless agy would open a sign-in window.
+rc=0; o=$(HOME="$T/user" HEADLESS_RELAY_HOME= GEMINI_API_KEY= AGY_STUB_LOGIN=1 bash -c '. "$1"; agy_home' _ "$T/helpers.sh" 2>"$T/err") || rc=$?
+[ "$rc" -eq 5 ] && [ -z "$o" ] && grep -q 'agy login' "$T/err" || fail "agy_home without a login exited $rc (want 5) or printed no command"
 [ "$h" = "$T/user/.headless-relay/agy" ] && [ -d "$h" ] || fail "agy_home printed $h"
 if [ "$(uname)" = Darwin ]; then
   [ "$(readlink "$h/Library/Keychains")" = "$T/user/Library/Keychains" ] || fail "agy_home did not link the Keychains"
