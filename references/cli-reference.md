@@ -928,7 +928,7 @@ instead, so the Google sign-in went through before the tier check failed.
 | `--json-schema <schema\|file>` | Enforce structured output (for `stream-json`, only on the final result). |
 | `--input-format stream-json` | One NDJSON message per stdin line, one turn each; requires `--output-format stream-json`. |
 | `--print-timeout <dur>` | Print-mode wait cap. Default `0s` on 1.3.4 (wait until the turn completes; it was `5m0s` on 1.1.x), so always bound the call yourself. When it fires, agy prints `print timeout after … returning partial output` on stderr and still exits 0 (an empty `response` in JSON), so it is not a failure signal; bound the run with `agy_run` instead. |
-| `--model <name>` | A model id or display string from `agy models`, e.g. `gemini-4-neon-high` or `"Gemini 4 Neon (High)"` (the recipes' default; Hydrogen is the fallback). Omit to use the user's configured default. |
+| `--model <name>` | A model id from `agy models`, e.g. `gemini-4-neon-high` (the recipes' default; `gemini-4-hydrogen-high` is the fallback). A display string also works, but only as the installed version spells it: 1.5.x says `"Gemini 4 Neon (High)"`, 1.6.3 says `"Gemini Neon (High)"` and rejects the old spelling. Omit to use the user's configured default. |
 | `--effort <level>` | `low\|medium\|high\|xhigh\|max`. The `CLAUDE_CODE_EFFORT_LEVEL` environment variable outranks this flag. Fable 5.2 defaults to `medium`; `fable_relay` (council mode) sends `high`, `fable_relay_deep` sends `max`. |
 | `--add-dir <path>` | Add a directory to the workspace (repeatable) — it also BECOMES the working directory. Without it agy works in its own scratch dir, `~/.gemini/antigravity-cli/scratch`. |
 | `--mode <mode>` | `accept-edits`, `auto`, `plan` (1.5.13). Headless runs default to `auto` since 1.5.7. An unknown value only warns and runs in Auto. `plan` is not an answer-only mode on 1.5.13; use `--settings "$AGY_RO"`. |
@@ -979,7 +979,8 @@ Print probes on 1.5.13 that answered: `--model gemini-4-neon-high`, `--model "Ge
 (available: low, medium, high, xhigh)`), `--model gemini-4-argon --effort xhigh`, and a display
 string with `--effort` (`--effort is not supported for model "Gemini 4 Neon (High)"`). agy's JSON
 result has no served-model field (`usage` holds only token counts), so the requested id is all a
-run can report. Since 2026-12-03 the recipes below use `"Gemini 4 Neon (High)"`. From 2026-11-25
+run can report. Since 2026-12-03 the recipes below use Neon High, and since 2026-12-23 they name it by
+id, `gemini-4-neon-high`, because agy 1.6.3 dropped the "4" from every Gemini 4 display string. From 2026-11-25
 they used `"Gemini 4 Hydrogen (High)"`: on agy 1.5.17 it passed both the image check (`agy_image`
 saved the requested image in 48 s) and the `watch_clip` check, and it remains the fallback. Neon
 passed `watch_clip` (again on agy 1.5.21, where it became the video default on 2026-12-02), but
@@ -1038,6 +1039,19 @@ Notes, all live-verified:
 ```bash
 # AGY_RO: answer-only deny rules (same value as SKILL.md); watch_clip below passes it to agy_run.
 AGY_RO='{"permissions":{"deny":["write_file(*)","command(*)","execute_url(*)","mcp(*)"]}}'
+# agy_home: print a home folder without your global rules, skills and MCP servers (the one that
+# gemini_answer uses), for runs that open a file. agy 1.5.16+ loads ~/.agents/skills: asked to watch a
+# clip, Gemini may first open a matching skill there, the read is refused because the file is outside
+# the workspace, and the run ends empty. On macOS the folder links to your Keychains, where agy keeps
+# the login; elsewhere run `HOME="$(agy_home)" agy login` once if agy asks for it.
+agy_home() (
+  h="${HEADLESS_RELAY_HOME:-$HOME/.headless-relay}/agy"
+  mkdir -p "$h" && chmod 700 "$h" || exit 1
+  if [ "$(uname)" = Darwin ] && [ ! -e "$h/Library/Keychains" ]; then
+    mkdir -p "$h/Library" && ln -sfn "$HOME/Library/Keychains" "$h/Library/Keychains" || exit 1
+  fi
+  printf '%s\n' "$h"
+)
 # agy_run SECS AGY-ARGS...: run agy with a real deadline (exit 124 on timeout, 130 on INT/TERM/HUP).
 # agy is a Go binary and ignores SIGALRM, so `perl -e 'alarm …; exec agy …'` does not stop it, and
 # its --print-timeout exits 0 with partial output. agy runs in a process group led by a small keeper
@@ -1262,7 +1276,7 @@ agy_image() (   # usage: agy_image "description" OUTPUT-DIR   (exit 3 = no image
   # a write probe first, so an unwritable OUTPUT-DIR fails before any generation
   probe=$(mktemp "$2/.agyimg.XXXXXX") && rm -f "$probe" || { echo "agy_image: cannot write to $2" >&2; exit 2; }
   out=$(cd "$W" && agy_run 600 -p "Use your image-generator subagent now to generate $1. Do not call MCP or memory tools, and do not run shell commands. When done, print exactly: SAVED: <absolute path>." \
-    --model "Gemini 4 Neon (High)" --output-format json </dev/null)   # Neon: one run, 41 s, agy 1.5.23 macOS; fallback: "Gemini 4 Hydrogen (High)"
+    --model gemini-4-neon-high --output-format json </dev/null)   # Neon: one run, 41 s, agy 1.5.23 macOS; fallback: gemini-4-hydrogen-high
   rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
   cid=$(printf '%s' "$out" | jq -r '.conversation_id // empty')
   src=$(printf '%s' "$out" | jq -r '.response // empty' | sed -n 's/^SAVED: //p' | tail -n 1)
@@ -1358,7 +1372,7 @@ crowd laughter):
 
 | Lane | Watches a local clip headlessly? | What it actually receives |
 |------|----------------------------------|---------------------------|
-| Gemini via `agy` (`"Gemini 4 Neon (High)"` since 2026-12-02; Hydrogen (High) as the fallback) | **YES** | About 1 frame per second **plus an automatic speech transcript**; not raw audio (music, applause and crowd noise are inferred, not heard). Timelines matched hand-checked frames within ~1 s (2026-10-05 test, on 3.8 Flash; Hydrogen read the text and both sentences correctly on the 2026-11-25 probe; Neon read both on-screen lines and both sentences word for word, with times, in 24 s on agy 1.5.21 on 2026-12-02); transcripts are detailed enough to find candidate quotes, but re-check a quote before captioning it |
+| Gemini via `agy` (`gemini-4-neon-high` since 2026-12-02; `gemini-4-hydrogen-high` as the fallback) | **YES** | About 1 frame per second **plus an automatic speech transcript**; not raw audio (music, applause and crowd noise are inferred, not heard). Timelines matched hand-checked frames within ~1 s (2026-10-05 test, on 3.8 Flash; Hydrogen read the text and both sentences correctly on the 2026-11-25 probe; Neon read both on-screen lines and both sentences word for word, with times, in 24 s on agy 1.5.21 on 2026-12-02); transcripts are detailed enough to find candidate quotes, but re-check a quote before captioning it |
 | GLM-5.3-Flash (Z.ai Coding Plan) | **Frames only, and only via the API** | No speech at all: it says so honestly and cannot transcribe. Misread on-screen text once. Neither GLM CLI can pass the video (below) |
 | Grok 4.7 (`grok` 1.0.50) | **NO** | Nothing usable (below) |
 | GPT (Codex), Claude | Not tested in this pass | — |
@@ -1377,13 +1391,17 @@ watch_clip() (   # subshell: its own EXIT trap, so each clip's workspace is remo
   P=$(cat "$2") || exit 1   # read the prompt before cd; keep it out of the workspace
   # agy can hang: agy_run (define it once, above) stops it after 300 s with exit 124
   # AGY_RO keeps it answer-only; on agy 1.5.13 `--mode plan` ended this prompt empty
-  out=$(cd "$W" && agy_run 300 -p "$P" --model "Gemini 4 Neon (High)" --add-dir "$W" --sandbox --settings "$AGY_RO" </dev/null)
+  # agy_home keeps your own skills out of the run; --no-server (agy 1.6.0+) keeps a shared agy server,
+  # which runs with your real home, from answering instead
+  H=$(agy_home) || exit 1
+  out=$(cd "$W" && HOME=$H AGY_CLI_DISABLE_AUTO_UPDATE=true agy_run 300 -p "$P" --no-server \
+    --model gemini-4-neon-high --add-dir "$W" --sandbox --settings "$AGY_RO" </dev/null)
   rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
   # agy 1.3.4 exits 0 with EMPTY output when it auto-denied a tool ("jetski: no output produced")
   [ -n "$out" ] || { echo "watch_clip: empty answer; agy probably denied a tool" >&2; exit 3; }
   printf '%s\n' "$out"
 )
-watch_clip input.mp4 watch-prompt.md
+watch_clip input.mp4 watch-prompt.md   # the prompt has to name the file: "Watch clip.mp4 ..."
 # many clips, one after another: while IFS= read -r f <&3; do watch_clip "$f" watch-prompt.md; done 3< clips.txt
 ```
 
@@ -1668,7 +1686,9 @@ structured output for the precise reason. When capturing a piped tool's exit thr
 | agy file operations land in `~/.gemini/antigravity-cli/scratch` | Antigravity's default working dir is its own scratch workspace, not your cwd | Pass `--add-dir /path/to/repo` (it becomes the working directory); use absolute paths in prompts |
 | agy: `flag needs an argument: -print` | `-p` was given no value | Use `agy_answer 300 -p "$(cat file)"` (quoted command substitution passes the bytes verbatim; bare `agy -p` on 1.5.x can edit files), or on agy 1.3.x+ omit `-p` and pipe the file on stdin with `--settings "$AGY_RO"` |
 | agy exits 0 with empty output; stderr `jetski: no output produced — a tool required the "…" permission` | agy 1.3.x print mode auto-denies tools; JSON output lists `denied_actions` | Tell the model to answer in text without tools, or add a `permissions.allow` rule; treat empty output as a failed relay |
-| agy: `--effort is not supported for model "Gemini 4 Neon (High)"` | `--effort` only works with a base model id | Use `--model gemini-4-neon --effort high`, or keep the display string without `--effort` |
+| agy: `--effort is not supported for model "Gemini 4 Neon (High)"` | `--effort` only works with a base model id | Use `--model gemini-4-neon --effort high`, or `--model gemini-4-neon-high` without `--effort` |
+| agy: `invalid model selection … Gemini 4 Neon (High) is not recognized as a known model` | agy 1.6.3 renamed the display strings (`Gemini Neon (High)`); the ids did not change | Use the id: `--model gemini-4-neon-high` |
+| agy video run ends empty: `a tool required the "read_file" permission` | Gemini tried to open a skill from `~/.agents/skills` (for example a video skill), which is outside the workspace; on agy 1.6.3 this ended 7 of 13 test runs with your own home | Run it from `agy_home`, as `watch_clip` does, and name `clip.mp4` in the prompt |
 | agy modifies files you only wanted reviewed | agy 1.5.7+ starts headless runs in Auto mode, which edits workspace files without asking (1.1.x also ran tools unprompted; 1.3.x auto-denied them) | Pass `--settings "$AGY_RO"` (or use `agy_answer`, which adds it), and do not pass `--dangerously-skip-permissions` for reviews. `--mode plan` is not a substitute on 1.5.13 |
 | agy: `jetski: no output produced — a tool required the "mcp" permission …` | The prompt made agy reach for a tool that headless mode auto-denies (e.g. listing a directory), or a global rule in `~/.gemini/GEMINI.md` told the model to call an MCP tool first (seen 2026-10-14 with a memory server) | Keep the prompt to the task (e.g. watch only `clip.mp4`), add "do not call MCP or memory tools", and rerun; do not reach for `--dangerously-skip-permissions` |
 | agy image prompt ("call your generate_image tool") exits 0 with no image | agy 1.3.x: the root agent called no `generate_image` tool, made a shell call instead, and print mode denied it | Use `agy_image` (built-in image-generator subagent; the file is copied out of `~/.gemini/antigravity-cli/brain/<conversation_id>/` after a path check) |

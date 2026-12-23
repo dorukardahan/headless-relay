@@ -112,7 +112,7 @@ agent's skills directory:
 | Nous Research Hermes | `~/.hermes/skills/headless-relay/` (also scans `~/.agents/skills/`) |
 | Cursor, ZCode, and other agentskills.io-compatible runtimes | check your agent's skills directory convention; the skill has no platform-specific syntax |
 
-This README describes v3.8.0. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
+This README describes v3.8.1. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
 limitations, and the [Releases](https://github.com/dorukardahan/headless-relay/releases) page for
 published tags.
 
@@ -123,8 +123,8 @@ git clone --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude
 ```
 
 To pin a release instead, add `--branch <tag>` with a tag listed on the Releases page, for
-example `--branch v3.7.0`. **`--branch v3.8.0` needs the v3.8.0 release:** until that tag is
-published, the command fails with "Remote branch v3.8.0 not found".
+example `--branch v3.8.0`. **`--branch v3.8.1` needs the v3.8.1 release:** until that tag is
+published, the command fails with "Remote branch v3.8.1 not found".
 
 ## Requirements
 
