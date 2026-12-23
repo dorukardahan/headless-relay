@@ -23,6 +23,7 @@ mkdir "$T/bin"
 cat > "$T/bin/agy" <<'EOF'
 #!/bin/sh
 for a in "$@"; do printf '%s\n' "$a"; done > "$AGY_STUB_ARGS"
+[ "$1" != login ] || exit "${AGY_STUB_LOGIN:-0}"
 [ -n "${AGY_STUB_EMPTY:-}" ] || printf 'stub answer\n'
 EOF
 chmod +x "$T/bin/agy"
@@ -56,6 +57,9 @@ for f in "$SKILL" "$ROOT/references/cli-reference.md"; do
   awk '/^watch_clip\(\) \(/,/^\)$/' "$f" > "$T/watch"
   [ -s "$T/watch" ] || fail "watch_clip not found in ${f#"$ROOT"/}"
   grep -q -- '--settings "\$AGY_RO"' "$T/watch" || fail "watch_clip lacks AGY_RO in ${f#"$ROOT"/}"
+  # A run that opens a file uses the clean home: with the user's own home, Gemini may open a skill in
+  # ~/.agents/skills first, and the refused read ends the run empty (agy 1.6.3).
+  grep -q 'HOME=\$H AGY_CLI_DISABLE_AUTO_UPDATE=true agy_run .* --no-server' "$T/watch" || fail "watch_clip does not run from agy_home in ${f#"$ROOT"/}"
   ! grep -v '^[[:space:]]*#' "$T/watch" | grep -q -- '--mode plan' || fail "watch_clip still uses --mode plan in ${f#"$ROOT"/}"
 done
 grep -q '^if gemini_answer /tmp/handoff.md >' "$SKILL" \
@@ -63,20 +67,38 @@ grep -q '^if gemini_answer /tmp/handoff.md >' "$SKILL" \
 grep -q '"read_file(\*)", "write_file(\*)", "command(\*)", "execute_url(\*)", "mcp(\*)"' "$ROOT/scripts/opinion.py" \
   && grep -q '"gemini-4-neon-high"' "$ROOT/scripts/opinion.py" \
   || fail "scripts/opinion.py lost a Gemini deny rule or the Neon pin"
-grep -q 'text=$(cd "$1" && agy_run 900 -p "$P" --model gemini-4-neon-high --add-dir "$PWD" --settings "$AGY_RO"' "$SKILL" \
-  || fail "parallel agy batch lacks AGY_RO, the Neon pin or the item-folder cd"
+grep -q 'text=$(cd "$1" && HOME=$AH AGY_CLI_DISABLE_AUTO_UPDATE=true agy_run 900 -p "$P" --no-server' "$SKILL" \
+  && grep -q -- '^      --model gemini-4-neon-high --add-dir "$PWD" --settings "$AGY_RO"' "$SKILL" \
+  || fail "parallel agy batch lacks agy_home, AGY_RO, the Neon pin or the item-folder cd"
+
+# agy_home: private folder, a link to the Keychains on macOS, no error on a second call.
+mkdir -p "$T/user/Library/Keychains"
+for _ in 1 2; do
+  h=$(HOME="$T/user" HEADLESS_RELAY_HOME= bash -c '. "$1"; agy_home' _ "$T/helpers.sh") || fail "agy_home failed"
+done
+# Not signed in: stop before a run, because a headless agy would open a sign-in window.
+rc=0; o=$(HOME="$T/user" HEADLESS_RELAY_HOME= GEMINI_API_KEY= AGY_STUB_LOGIN=1 bash -c '. "$1"; agy_home' _ "$T/helpers.sh" 2>"$T/err") || rc=$?
+[ "$rc" -eq 5 ] && [ -z "$o" ] && grep -q 'agy login' "$T/err" || fail "agy_home without a login exited $rc (want 5) or printed no command"
+[ "$h" = "$T/user/.headless-relay/agy" ] && [ -d "$h" ] || fail "agy_home printed $h"
+if [ "$(uname)" = Darwin ]; then
+  [ "$(readlink "$h/Library/Keychains")" = "$T/user/Library/Keychains" ] || fail "agy_home did not link the Keychains"
+fi
 
 # Neon is the default in every agy recipe; Hydrogen appears only in fallback notes and comments.
 for f in "$SKILL" "$ROOT/references/cli-reference.md"; do
-  awk '/^watch_clip\(\) \(/,/^\)$/' "$f" | grep -q -- '--model "Gemini 4 Neon (High)"' \
-    || fail "watch_clip does not default to Gemini 4 Neon (High) in ${f#"$ROOT"/}"
-  awk '/^agy_image\(\) \(/,/^\)$/' "$f" | grep -q -- '--model "Gemini 4 Neon (High)"' \
-    || fail "agy_image does not default to Gemini 4 Neon (High) in ${f#"$ROOT"/}"
+  awk '/^watch_clip\(\) \(/,/^\)$/' "$f" | grep -q -- '--model gemini-4-neon-high ' \
+    || fail "watch_clip does not default to gemini-4-neon-high in ${f#"$ROOT"/}"
+  awk '/^agy_image\(\) \(/,/^\)$/' "$f" | grep -q -- '--model gemini-4-neon-high ' \
+    || fail "agy_image does not default to gemini-4-neon-high in ${f#"$ROOT"/}"
+  # Recipes name models by id. agy 1.6.3 changed the display strings ("Gemini 4 Neon (High)" became
+  # "Gemini Neon (High)") and rejects the old ones before the run; the ids stayed the same.
+  awk '/agy_(run|answer)|^[ \t]+--model /{l=$0; sub(/[ \t]*#.*/, "", l); if (l ~ /--model "?Gemini /) {print FILENAME ":" FNR ": " $0; bad=1}} END{exit bad}' "$f" \
+    || fail "an agy recipe names its model by display string in ${f#"$ROOT"/}"
   # any agy call or --model continuation line, comments stripped, must not name Hydrogen
   awk '/agy_(run|answer)|^[ \t]+--model /{l=$0; sub(/[ \t]*#.*/, "", l); if (l ~ /[Hh]ydrogen/) {print FILENAME ":" FNR ": " $0; bad=1}} END{exit bad}' "$f" \
     || fail "an agy recipe still defaults to Hydrogen in ${f#"$ROOT"/}"
 done
-grep -q 'agy_answer 300 -p "your question here" --model "Gemini 4 Neon (High)"' "$SKILL" \
-  || fail "the agy answer example does not use Gemini 4 Neon (High)"
+grep -q 'agy_answer 300 -p "your question here" --model gemini-4-neon-high' "$SKILL" \
+  || fail "the agy answer example does not use gemini-4-neon-high"
 
 printf 'agy read-only regression: PASS\n'

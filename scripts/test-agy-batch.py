@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "SKILL.md"
 
 STUB = r'''AGY_RO=/stub/agy-readonly.json
+agy_home() { printf "%s\n" /stub/home; }
 agy_run() { # stub: answers by $BEHAV/<item>; logs cwd, args and whether the inflight PID is alive
   t=$1; shift
   item=$(basename "$PWD")
@@ -185,8 +186,8 @@ def main():
         print("NOTE: no bash 3.x given (set HEADLESS_RELAY_TEST_SHELLS); on macOS /bin/bash is 3.2")
     mutations = {
         "refusal published": ('    if ! watched "$text"; then', '    if false; then'),
-        "add-dir from the batch root": ('text=$(cd "$1" && agy_run 900 -p "$P" --model gemini-4-neon-high --add-dir "$PWD"',
-                                        'text=$(agy_run 900 -p "$P" --model gemini-4-neon-high --add-dir "$1"'),
+        "add-dir from the batch root": ('text=$(cd "$1" && HOME=$AH AGY_CLI_DISABLE_AUTO_UPDATE=true agy_run 900 -p "$P" --no-server \\\n      --model gemini-4-neon-high --add-dir "$PWD"',
+                                        'text=$(HOME=$AH AGY_CLI_DISABLE_AUTO_UPDATE=true agy_run 900 -p "$P" --no-server \\\n      --model gemini-4-neon-high --add-dir "$1"'),
         "marker anywhere": ("sed -n '/[^[:space:]]/{p;q;}'", "cat"),
         "no retry": ('|| try "$1" "$2" > "out/$2.md.tmp" || return $?', '|| return $?'),
         "lane PID not recorded": ('printf \'%s\\n\' "$2" > "inflight/$1"', ': > "inflight/$1"'),

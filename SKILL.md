@@ -2,7 +2,7 @@
 name: headless-relay
 description: Headless handoff guide for running other AI models from inside an agent session (any Agent Skills runtime - Claude Code, Codex, Grok Build, Cursor, OpenClaw, Hermes). Covers GPT (codex exec), GLM (opencode run or zcode --prompt), Kimi K3.1 Pro (default), K3.1 Pro Highspeed and K3 (native kimi -p), Grok (grok -p), Gemini (Antigravity agy -p), and Claude (claude -p or a subagent) - inline vs file prompts, parallel multi-model consensus, Party/Council Mode across every safely available built-in and custom lane, JSON output, session resume, image/video generation, video understanding (watching a clip), provider-terms compliance. Use for "ask codex", "ask GLM", "ask Kimi", "ask grok", "ask gemini", "ask Claude", "ask Fable", "second opinion", "cross-model review", "consensus", "party mode", "council mode", "ask everyone", "run all available models", "her şeyi dene", "hepsine sor", "compare models", "generate an image", "watch this video", "run headless", "ask another model".
 license: MIT. Complete terms in LICENSE.txt
-metadata: {"version": "3.8.0"}
+metadata: {"version": "3.8.1"}
 ---
 
 # headless-relay
@@ -1035,7 +1035,7 @@ list price, median end-to-end response time):
 | GPT-6.3 Astra `high` | not listed yet | | | **codex recipes** (`HEADLESS_RELAY_GPT_EFFORT`) |
 | GPT-6.3 Astra `xhigh` | 62 | $2.74 | not listed | |
 | GPT-6.3 Astra `max` | 64 | $6.13 | not listed | |
-| Gemini 4 Neon `high` | 60 | $3.74 | 42 s | **`"Gemini 4 Neon (High)"`** in every agy recipe |
+| Gemini 4 Neon `high` | 60 | $3.74 | 42 s | **`gemini-4-neon-high`** in every agy recipe |
 | Gemini 4 Neon `xhigh` | 62 | $6.44 | 104 s | |
 | GLM-5.4 `max` | not listed yet | | | **`opencode run --variant max`** |
 
@@ -1178,6 +1178,23 @@ finish(rc if rc >= 0 else 128 - rc)
 # fetches and MCP tools, and leave file reads working (verified on agy 1.5.13; writes and shell
 # re-checked on 1.5.17).
 AGY_RO='{"permissions":{"deny":["write_file(*)","command(*)","execute_url(*)","mcp(*)"]}}'
+# agy_home: print a home folder without your global rules, skills and MCP servers (the one that
+# gemini_answer uses), for runs that open a file. agy 1.5.16+ loads ~/.agents/skills: asked to watch a
+# clip, Gemini may first open a matching skill there, the read is refused because the file is outside
+# the workspace, and the run ends empty. On macOS the folder links to your Keychains, where agy keeps
+# the login. Without a login it stops here with exit 5 and prints the command to run: a headless agy
+# that is not signed in opens a Google sign-in window in your browser.
+agy_home() (
+  h="${HEADLESS_RELAY_HOME:-$HOME/.headless-relay}/agy"
+  mkdir -p "$h" && chmod 700 "$h" || exit 1
+  if [ "$(uname)" = Darwin ] && [ ! -e "$h/Library/Keychains" ]; then
+    mkdir -p "$h/Library" && ln -sfn "$HOME/Library/Keychains" "$h/Library/Keychains" || exit 1
+  fi
+  if [ -z "${GEMINI_API_KEY:-}" ] && ! HOME=$h agy login --status </dev/null >/dev/null 2>&1; then
+    echo "agy_home: no agy login in the clean home; run once: HOME='$h' agy login" >&2; exit 5
+  fi
+  printf '%s\n' "$h"
+)
 # agy_answer SECS AGY-ARGS...: agy_run with the AGY_RO rules that prints a plain-text answer only
 # when there is one. It refuses (exit 2) a caller's --settings (a second --settings replaces the
 # first instead of merging), --mode (plan mode returns a plan, not an answer), --output-format
@@ -1391,7 +1408,7 @@ grok_relay "your question here"
 
 # Gemini via Antigravity — model id or display string from `agy models`. agy 1.3.x exits 0 with
 #   EMPTY output when it auto-denied a tool; agy_answer turns that into exit 3 (124 = deadline).
-agy_answer 300 -p "your question here" --model "Gemini 4 Neon (High)"
+agy_answer 300 -p "your question here" --model gemini-4-neon-high
 
 # Claude (headless subprocess)
 claude_relay -p "your question here"
@@ -1436,7 +1453,7 @@ kimi_relay_file "/tmp/handoff.md" "$KIMI_MODEL"
 grok_relay "$(cat /tmp/handoff.md)"
 
 # Antigravity: substitute the file into the arg (agy 1.3.x also reads stdin when -p is omitted)
-agy_answer 300 -p "$(cat /tmp/handoff.md)" --model "Gemini 4 Neon (High)"
+agy_answer 300 -p "$(cat /tmp/handoff.md)" --model gemini-4-neon-high
 
 # Claude: command-substitute the file into the prompt arg
 claude_relay -p "$(cat /tmp/handoff.md)"
@@ -1615,13 +1632,14 @@ PID 1 and its own process group, and it kept running after the launching shell e
 
 ```bash
 # runner.sh — sketch of an agy-only batch. Not a shipped helper, not a guarantee.
-# Define agy_run and AGY_RO once first. No other model CLI in the burst.
+# Define agy_run, AGY_RO and agy_home once first. No other model CLI in the burst.
 # Layout: prompt.md (names clip.mp4 and asks for the WATCHED line) and items/NN/clip.mp4.
 # Works on bash 3.2 (macOS /bin/bash) and later. One clip per call; agy_run 900; one retry.
 # Detach so the batch outlives the calling agent's turn:
 #   Linux: setsid nohup bash runner.sh </dev/null >runner.log 2>&1 &
 #   macOS (no setsid): nohup python3 -c 'import os,sys; os.fork() and os._exit(0); os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' bash runner.sh </dev/null >runner.log 2>&1 &
 LANES=5
+AH=$(agy_home) || exit   # keeps your own skills and rules out of every lane
 P=$(cat prompt.md) || exit 2   # read the prompt before any cd
 [ -n "$P" ] || exit 2
 RUN=$$   # this launch; an item that failed in this launch is not tried again until the next one
@@ -1653,7 +1671,8 @@ watched() { # 0 = the first non-empty line is the marker prompt.md asks for
 }
 run_one() { # $1 = items/NN/, $2 = NN. Publish out/NN.md only after a watched, non-empty answer.
   try() {
-    text=$(cd "$1" && agy_run 900 -p "$P" --model gemini-4-neon-high --add-dir "$PWD" --settings "$AGY_RO" </dev/null) || return $?
+    text=$(cd "$1" && HOME=$AH AGY_CLI_DISABLE_AUTO_UPDATE=true agy_run 900 -p "$P" --no-server \
+      --model gemini-4-neon-high --add-dir "$PWD" --settings "$AGY_RO" </dev/null) || return $?
     [ -n "$text" ] || return 3   # empty answer: existing agy 1.3.x failure
     if ! watched "$text"; then
       printf 'item %s: no "WATCHED clip.mp4" first line, not published\n' "$2" >&2
@@ -1863,10 +1882,10 @@ perl -e 'alarm shift; exec @ARGV' 480 \
 # call the model makes instead). Run agy_image SOLO (the agy parallel-burst hang applies to media
 # too). The Google-account login covers it: no API key, no OpenRouter. Verified 2026-10-14 on
 # agy 1.3.4 with 3.8 Flash; re-run 2026-11-25 on agy 1.5.17 with Gemini 4 Hydrogen (High). The model
-# below is now Gemini 4 Neon (High), the default since 2026-12-02. One Neon run on 2026-12-03 (agy
+# below is now gemini-4-neon-high, the default since 2026-12-02. One Neon run on 2026-12-03 (agy
 # 1.5.23, macOS): exit 0 in 41 s, saved a 199 KB JPEG matching the prompt. One run, not a guarantee:
-# an earlier Neon run (2026-11-25) returned no SAVED: path; if it fails, use "Gemini 4 Hydrogen
-# (High)" (details in references/cli-reference.md).
+# an earlier Neon run (2026-11-25) returned no SAVED: path; if it fails, use gemini-4-hydrogen-high
+# (details in references/cli-reference.md). Use the id, not the display name: agy 1.6.3 renamed those.
 # agy 1.3.x: images come from the built-in image-generator subagent and land in agy's own
 # conversation folder; copy one out only if the reported path, symlinks resolved, is inside THIS run's folder,
 # and never over an existing file (exit 4 if the name is taken)
@@ -1880,7 +1899,7 @@ agy_image() (   # usage: agy_image "description" OUTPUT-DIR   (exit 3 = no image
   # a write probe first, so an unwritable OUTPUT-DIR fails before any generation
   probe=$(mktemp "$2/.agyimg.XXXXXX") && rm -f "$probe" || { echo "agy_image: cannot write to $2" >&2; exit 2; }
   out=$(cd "$W" && agy_run 600 -p "Use your image-generator subagent now to generate $1. Do not call MCP or memory tools, and do not run shell commands. When done, print exactly: SAVED: <absolute path>." \
-    --model "Gemini 4 Neon (High)" --output-format json </dev/null)
+    --model gemini-4-neon-high --output-format json </dev/null)
   rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
   cid=$(printf '%s' "$out" | jq -r '.conversation_id // empty')
   src=$(printf '%s' "$out" | jq -r '.response // empty' | sed -n 's/^SAVED: //p' | tail -n 1)
@@ -1974,8 +1993,8 @@ were re-tested then:
 
 | Target | Can it watch a local clip headlessly? |
 |--------|---------------------------------------|
-| Gemini (agy, `"Gemini 4 Neon (High)"`) | **YES** — the default video lane since 2026-12-02. On a 4.5 s test clip (agy 1.5.21, macOS, the `watch_clip` flow) it read both on-screen lines and the two spoken sentences word for word, with times, in 24 s. The lane to use for talks, interviews, jokes, quotes |
-| Gemini (agy, `"Gemini 4 Hydrogen (High)"`) | **YES** — the default video lane from 2026-11-25 to 2026-12-02 and a working fallback. On a 4 s test clip (agy 1.5.17, the `watch_clip` flow) it read the on-screen text and returned the speech split by sentence with times, in 21 s; Neon (High) gave the same answer in 34 s that day and `"Gemini 4 Carbon (High)"` in 216 s |
+| Gemini (agy, `gemini-4-neon-high`) | **YES** — the default video lane since 2026-12-02. On a 4.5 s test clip (agy 1.5.21, macOS, the `watch_clip` flow) it read both on-screen lines and the two spoken sentences word for word, with times, in 24 s. The lane to use for talks, interviews, jokes, quotes |
+| Gemini (agy, `gemini-4-hydrogen-high`) | **YES** — the default video lane from 2026-11-25 to 2026-12-02 and a working fallback. On a 4 s test clip (agy 1.5.17, the `watch_clip` flow) it read the on-screen text and returned the speech split by sentence with times, in 21 s; Neon (High) gave the same answer in 34 s that day and `"Gemini 4 Carbon (High)"` in 216 s |
 | Gemini (agy, `"Gemini 3.8 Flash (High)"`) | **YES, until 2026-11-30** — ~1 frame/s plus an automatic speech transcript (no raw audio); the default video lane until 2026-11-25 and still correct on that test (51 s). It leaves Antigravity on 2026-11-30, so do not pin it |
 | Gemini (agy, `"Gemini 4 Argon (High)"`, Google AI Ultra / eligible Enterprise only; leaves Antigravity on 2026-11-30) | **YES** — one 20 s test (2026-10-14, agy 1.3.4, the `watch_clip` flow with the model swapped): speech came back split by sentence, with start and end times within about 0.6 s of word-level STT cue times (3.8 Flash returned one block in that run but split by sentence in two later runs, so this is not a clear difference). It also listed five booth names that the frames at that timestamp do not show, so check on-screen text and names against the frames |
 | GLM-5.3-Flash | **Frames only, no speech**, and only through the Coding Plan API's `video_url` part. `opencode` lists the model as video-capable but its provider rejects video (and `run` exits 0 with empty output); `zcode --attach` forwards an empty placeholder |
@@ -1992,13 +2011,17 @@ watch_clip() (   # subshell: its own EXIT trap, so each clip's workspace is remo
   P=$(cat "$2") || exit 1   # read the prompt before cd; keep it out of the workspace
   # agy can hang: agy_run (define it once, above) stops it after 300 s with exit 124
   # AGY_RO keeps it answer-only; on agy 1.5.13 `--mode plan` ended this prompt empty
-  out=$(cd "$W" && agy_run 300 -p "$P" --model "Gemini 4 Neon (High)" --add-dir "$W" --sandbox --settings "$AGY_RO" </dev/null)
+  # agy_home keeps your own skills out of the run; --no-server (agy 1.6.0+) keeps a shared agy server,
+  # which runs with your real home, from answering instead
+  H=$(agy_home) || exit
+  out=$(cd "$W" && HOME=$H AGY_CLI_DISABLE_AUTO_UPDATE=true agy_run 300 -p "$P" --no-server \
+    --model gemini-4-neon-high --add-dir "$W" --sandbox --settings "$AGY_RO" </dev/null)
   rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
   # agy 1.3.4 exits 0 with EMPTY output when it auto-denied a tool ("jetski: no output produced")
   [ -n "$out" ] || { echo "watch_clip: empty answer; agy probably denied a tool" >&2; exit 3; }
   printf '%s\n' "$out"
 )
-watch_clip input.mp4 watch-prompt.md
+watch_clip input.mp4 watch-prompt.md   # the prompt has to name the file: "Watch clip.mp4 ..."
 # many clips, one after another: while IFS= read -r f <&3; do watch_clip "$f" watch-prompt.md; done 3< clips.txt
 ```
 
