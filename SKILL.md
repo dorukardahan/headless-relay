@@ -2,7 +2,7 @@
 name: headless-relay
 description: Headless handoff guide for running other AI models from inside an agent session (any Agent Skills runtime - Claude Code, Codex, Grok Build, Cursor, OpenClaw, Hermes). Covers GPT (codex exec), GLM (opencode run or zcode --prompt), Kimi K3.1 Pro (default), K3.1 Pro Highspeed and K3 (native kimi -p), Grok (grok -p), Gemini (Antigravity agy -p), and Claude (claude -p or a subagent) - inline vs file prompts, parallel multi-model consensus, Party/Council Mode across every safely available built-in and custom lane, JSON output, session resume, image/video generation, video understanding (watching a clip), provider-terms compliance. Use for "ask codex", "ask GLM", "ask Kimi", "ask grok", "ask gemini", "ask Claude", "ask Fable", "second opinion", "cross-model review", "consensus", "party mode", "council mode", "ask everyone", "run all available models", "her şeyi dene", "hepsine sor", "compare models", "generate an image", "watch this video", "run headless", "ask another model".
 license: MIT. Complete terms in LICENSE.txt
-metadata: {"version": "3.8.1"}
+metadata: {"version": "3.8.2"}
 ---
 
 # headless-relay
@@ -581,7 +581,7 @@ substitute a different model to fill the gap.
 | GLM via ZCode | `command -v zcode` (add a PATH wrapper if only the app is installed) | `~/.zcode/cli/config.json` exists or `ZCODE_API_KEY` is set. `zcode login` is currently broken, and app 3.14.5 needs a small symlink shim before any call works (error `无法定位 CLI ZCode Built-in Provider Config`, "cannot locate the built-in provider config") — see [references/cli-reference.md](references/cli-reference.md) |
 | Grok | `command -v grok` | Run `grok models` (catalog fetch, no model turn). A model list proves the CLI authenticated, even with a stale "not authenticated" header, but it does **not** prove `grok-4.7` access: require an exact `grok-4.7` entry under `Available models:` before setting `GROK_RELAY_MODEL=grok-4.7` for either helper. Otherwise retain the 4.6 default only if the list has `grok-4.6`, or set `GROK_RELAY_MODEL=grok-4.5` if only 4.5 is listed. If none is listed, skip the Grok lane; never guess a pin. With no model list, follow [the auth ladder](references/cli-reference.md). |
 | Gemini via Antigravity | `command -v agy`; `agy --version` (print-mode behavior changed in 1.3.x, in 1.5.7 headless runs began to start in Auto mode, which edits files, and in 1.5.16 runs began to load `~/.agents/skills`; agy updates itself, so record the version with results) | `agy models` lists the model menu when logged in. The menu differs per plan and changes often: per 9to5Google (2026-11-23) Gemini 4 Carbon came to paid AI Pro, Hydrogen is promised to all users, and Gemini 4 Argon and Gemini 3.8 Flash leave Antigravity on 2026-11-30. Check it on the account you use; the default model comes from the user's Antigravity config |
-| Claude | `command -v claude`; `claude --version` | `claude-opus-5-5` requires Claude Code 2.1.280+ (2.1.260 returns HTTP 400), `claude-sonnet-5-5` 2.1.284+, `claude-haiku-5-5` 2.1.293+ and `claude-fable-5-2` 2.1.321+. Confirm signed-in status on the intended profile and the actual `modelUsage` id after a bounded run. Keep the compliance gate below. |
+| Claude | `command -v claude`; `claude --version` | `claude-opus-5-6` and `claude-sonnet-5-6` require Claude Code 2.1.354+, `claude-fable-5-2` 2.1.321+, `claude-haiku-5-5` 2.1.293+, `claude-sonnet-5-5` 2.1.284+ and `claude-opus-5-5` 2.1.280+ (2.1.260 returns HTTP 400). Confirm signed-in status on the intended profile and the actual `modelUsage` id after a bounded run. Keep the compliance gate below. |
 
 Rules:
 - Example model ids in this skill are copy-paste pins, not a live menu. On this machine, run
@@ -798,9 +798,10 @@ installed and set `HEADLESS_RELAY_ROOT` to its absolute path, as for the Kimi la
   should set it, or unset `ANTHROPIC_BASE_URL` for that lane.
 
 **Effort.** With native model selection `claude_relay` sends no effort, so Claude's own settings
-decide. With an Opus `HEADLESS_RELAY_CLAUDE_MODEL` (an id containing `opus`) it sends `xhigh`:
-on the Artificial Analysis index Opus 5.5 scores 6 points above `high` at `xhigh`, and `max` adds
-1 point for about six times the time (see "Effort per lane" below). `HEADLESS_RELAY_CLAUDE_EFFORT`
+decide: an exported `CLAUDE_CODE_EFFORT_LEVEL`, then the level saved for that model. With neither,
+Opus 5.6 runs at `medium`; a level saved for Opus 5.5 does not carry over. With an Opus `HEADLESS_RELAY_CLAUDE_MODEL`
+(an id containing `opus`, so `claude-opus-5-6` too) it sends `xhigh`, because a second opinion is
+worth more depth than an interactive turn (see "Effort per lane" below). `HEADLESS_RELAY_CLAUDE_EFFORT`
 always wins, also with native selection; an `--effort` the caller passes on that call wins over
 both. `CLAUDE_CODE_EFFORT_LEVEL` outranks `--effort`, so when the helper picks an effort it also
 exports that level, and when the caller passes `--effort` the helper unsets the variable for
@@ -931,7 +932,7 @@ settings from your settings files; if your login depends on those, set
 
 **Effort and `ultrathink`.** Fable 5.2 defaults to `medium`. The helper's default is
 model-aware: `high` for Fable, `xhigh` when `HEADLESS_RELAY_FABLE_MODEL` is an Opus id (an id
-containing `opus`, for example `claude-opus-5-5`); `HEADLESS_RELAY_FABLE_EFFORT` always wins. The
+containing `opus`, for example `claude-opus-5-6`); `HEADLESS_RELAY_FABLE_EFFORT` always wins. The
 `CLAUDE_CODE_EFFORT_LEVEL` environment variable outranks `--effort`, so the helper exports it for
 the child; a parent shell that exports another level cannot quietly win. A `maxEffortLevel`
 setting or an organization cap still lowers the level to the cap. Claude Code recognizes
@@ -955,7 +956,7 @@ itself. Fable 5.2 lists at $8/$40 per Mtok.
 
 Overrides: `HEADLESS_RELAY_FABLE_MODEL` and `HEADLESS_RELAY_FABLE_EFFORT` (`low` to `max`; `max`
 selects deep mode). The model override also takes another Claude model, for example
-`claude-opus-5-5`, when a workflow wants an Opus lane with the same mechanics. The accounting line
+`claude-opus-5-6`, when a workflow wants an Opus lane with the same mechanics. The accounting line
 names the model ids from `modelUsage`; behind a non-Anthropic `ANTHROPIC_BASE_URL` those only
 echo the requested id (see "Endpoint" above). Fable 5.2 needs Claude Code 2.1.321 or later. A request
 that Fable's safety classifiers flag re-runs on another model (Opus 4.8 for cybersecurity, Opus 5
@@ -1030,7 +1031,7 @@ list price, median end-to-end response time):
 |--------------|--------------|---------------|-----------------|----------------|
 | Claude Fable 5.2 `high` | 62 | $9.08 | 40 s | **`fable_relay`** (`xhigh` 62 / $14.83 / 94 s; `max` 65 / $26.54 / 225 s) |
 | Claude Opus 5.5 `high` | 52 | $3.46 | 42 s | |
-| Claude Opus 5.5 `xhigh` | 58 | $6.05 | 132 s | **Opus via `claude_relay` / `fable_relay`** |
+| Claude Opus 5.5 `xhigh` | 58 | $6.05 | 132 s | also `xhigh` when an Opus 5.5 id is set |
 | Claude Opus 5.5 `max` | 59 | $10.04 | 777 s | |
 | GPT-6.3 Astra `high` | not listed yet | | | **codex recipes** (`HEADLESS_RELAY_GPT_EFFORT`) |
 | GPT-6.3 Astra `xhigh` | 62 | $2.74 | not listed | |
@@ -1046,6 +1047,24 @@ list price, median end-to-end response time):
   catalog lists `low` from the 0.177.3 release onward; a refreshed account catalog listed
   `medium` on 2026-12-13. Neither decides the recipe's effort. Set `HEADLESS_RELAY_GPT_EFFORT=xhigh`
   for a harder review.
+- **Opus 5.6:** `xhigh` in `claude_relay` and `fable_relay` when an Opus id is set. A native
+  `claude_relay` call sends no effort (see "Effort" above). Its figures come from a newer index
+  version (v5.1.1, [model page](https://artificialanalysis.ai/models/claude-opus-5-6) read
+  2026-12-25), so do not compare them with the table above. The time is per index task, not per
+  response:
+
+  | Effort | Intelligence (v5.1.1) | Minutes per task |
+  |--------|-----------------------|------------------|
+  | `low` | 58.7 | 4.4 |
+  | `medium` (model default) | 58.9 | 4.7 |
+  | `high` | 61.2 | 6.0 |
+  | `xhigh` (helper default with an Opus id) | 62.1 | 9.1 |
+  | `max` | 65.2 | 26.6 |
+
+  The step from `high` to `xhigh` is about 1 point for half as much time again. When a lane that
+  runs at `xhigh` must finish sooner, set `HEADLESS_RELAY_CLAUDE_EFFORT=high` (or
+  `HEADLESS_RELAY_FABLE_EFFORT=high`). Anthropic's [effort guide](https://platform.claude.com/docs/en/build-with-claude/effort)
+  suggests starting at `medium` and measuring; `xhigh` is this skill's choice for one-shot opinions.
 - **Opus 5.5:** `xhigh`, 6 points above `high`; `max` adds 1 point for about 6x the time.
 - **GLM:** `--variant max` stays. Artificial Analysis has no GLM-5.4 entry yet (GLM-5.3 scores 32
   at max against 23 at low). On the Z.ai Coding Plan endpoint, GLM-5.4 with tools off, one or two

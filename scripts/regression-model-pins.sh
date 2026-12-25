@@ -139,10 +139,10 @@ grep -qF 'require an exact `grok-4.7` entry under `Available models:`' "$ROOT/SK
 }
 
 # A requested Claude model id is not proof of the served model. Keep the
-# documented Opus 5.5 probe bounded, noninteractive and tied to modelUsage.
-for needle in '"claude", "-p"' '"--model", "claude-opus-5-5"' '"--tools", ""' '"--output-format", "json"' 'timeout=90, check=False' 'result.get("modelUsage")' '"claude-opus-5-5" not in served'; do
+# documented Opus 5.6 probe bounded, noninteractive and tied to modelUsage.
+for needle in '"claude", "-p"' '"--model", "claude-opus-5-6"' '"--tools", ""' '"--output-format", "json"' 'timeout=90, check=False' 'result.get("modelUsage")' '"claude-opus-5-6" not in served'; do
   grep -qF -- "$needle" "$ROOT/references/cli-reference.md" || {
-    echo "FAIL: Claude Opus 5.5 probe lost a bounded served-model assertion"
+    echo "FAIL: Claude Opus 5.6 probe lost a bounded served-model assertion"
     fail=1
   }
 done

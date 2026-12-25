@@ -64,7 +64,7 @@ def cases():
     # name, prompt text (None = missing file), env, call, args, expected argv, effort env, rc, deadline, budget
     plain = "Review the plan below.\n\nStep 1."
     f = "claude-fable-5-2"
-    o = "claude-opus-5-5"
+    o = "claude-opus-5-6"
     yield "council-default", plain, {}, "fable_relay", [], tail(f, "high", plain, None), "high", 0, 600, None
     yield "council-keyword-kept", "Review it. ultrathink", {}, "fable_relay", [], tail(f, "high", "Review it. ultrathink", None), "high", 0, 600, None
     yield "council-ultrathink-opt-in", plain, {"HEADLESS_RELAY_FABLE_ULTRATHINK": "1"}, "fable_relay", [], tail(f, "high", "ultrathink\n" + plain, None), "high", 0, 600, None

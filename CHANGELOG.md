@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [3.8.2] - 2026-12-25
+
+Claude Opus 5.6 and Sonnet 5.6 (released 2026-12-21). The helpers do not change: they already send `xhigh` for any model id that contains `opus`.
+
+### Changed
+
+- Minimum Claude Code versions: `claude-opus-5-6` and `claude-sonnet-5-6` need 2.1.354+. The `opus` and `sonnet` aliases now resolve to them on the Anthropic API.
+- The served-model probe, the examples and the offline tests use `claude-opus-5-6`. One test case keeps `claude-opus-5-5` at `xhigh`.
+- "Effort per lane" explains the Opus 5.6 default. `xhigh` stays: 62.1 against 61.2 at `high` on Artificial Analysis Intelligence Index v5.1.1, for 9.1 against 6.0 minutes per task. These figures are from a newer index version than the table, so they have their own.
+- SKILL.md says what a generic Claude call does on Opus 5.6: no effort is sent, so an exported `CLAUDE_CODE_EFFORT_LEVEL` applies, then the level saved for that model, then `medium`. Claude Code 2.1.354 does not carry over a level saved for Opus 5.5.
+- The safety-classifier fallback list is now a table with Opus 5.6, Sonnet 5.6 and the cryptanalysis and LLM-research categories.
+- When to stay on `claude-opus-5-5`: Enterprise plans where an admin has not allowed the 5.6 models, and zero data retention.
+
+### Fixed
+
+- `references/cli-reference.md` said `fable_relay` sends `max`. Since 3.5.0 it sends `high`, and `max` only in deep mode.
+
+### Verification
+
+- Live on 2026-12-25 (macOS, Claude Code 2.1.358, subscription login): the documented probe confirmed `claude-opus-5-6` in `modelUsage`. `claude_relay` with that id answered a 26 KB review prompt at `xhigh` in 68 s with 8,628 output tokens, inside the 600 s deadline. One run.
+
 ## [3.8.1] - 2026-12-23
 
 ### Fixed
