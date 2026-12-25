@@ -134,7 +134,7 @@ def contract(text, quick=False):
         # Budget and effort semantics (bash, set -eu): subscription -> no cap; metered -> $5; explicit wins.
         # Effort: native -> none; Opus override -> xhigh; HEADLESS_RELAY_CLAUDE_EFFORT wins; caller --effort wins.
         key = {"ANTHROPIC_API_KEY": "placeholder-not-a-key"}
-        opus = "claude-opus-5-5"
+        opus = "claude-opus-5-6"
         tail = ["--output-format", "stream-json", "--verbose"]
         semantics = [
             ("native-subscription", {}, [], ["-p", "q"] + tail, None),
@@ -147,13 +147,14 @@ def contract(text, quick=False):
             ("explicit-none-api-key", {**key, "HEADLESS_RELAY_CLAUDE_BUDGET_USD": "none"}, [], ["-p", "q"] + tail, None),
             ("caller-cap", key, ["--max-budget-usd", "1"], ["-p", "q", "--max-budget-usd", "1"] + tail, None),
             ("opus-xhigh", {"HEADLESS_RELAY_CLAUDE_MODEL": opus}, [], ["-p", "q", "--model", opus, "--effort", "xhigh"] + tail, "xhigh"),
+            ("opus-5-5-xhigh", {"HEADLESS_RELAY_CLAUDE_MODEL": "claude-opus-5-5"}, [], ["-p", "q", "--model", "claude-opus-5-5", "--effort", "xhigh"] + tail, "xhigh"),
             ("opus-alias-xhigh", {"HEADLESS_RELAY_CLAUDE_MODEL": "opus[1m]"}, [], ["-p", "q", "--model", "opus[1m]", "--effort", "xhigh"] + tail, "xhigh"),
             ("opus-explicit", {"HEADLESS_RELAY_CLAUDE_MODEL": opus, "HEADLESS_RELAY_CLAUDE_EFFORT": "high"}, [], ["-p", "q", "--model", opus, "--effort", "high"] + tail, "high"),
             ("native-explicit", {"HEADLESS_RELAY_CLAUDE_EFFORT": "medium"}, [], ["-p", "q", "--effort", "medium"] + tail, "medium"),
             ("opus-caller-effort", {"HEADLESS_RELAY_CLAUDE_MODEL": opus}, ["--effort", "low"], ["-p", "q", "--effort", "low", "--model", opus] + tail, None),
             ("isolate-opt-in", {"HEADLESS_RELAY_CLAUDE_ISOLATE": "1"}, [], ["-p", "q"] + tail + ["--setting-sources", "", "--safe-mode"], None),
             ("isolate-off", {"HEADLESS_RELAY_CLAUDE_ISOLATE": "0"}, [], ["-p", "q"] + tail, None),
-            ("sonnet-no-effort", {"HEADLESS_RELAY_CLAUDE_MODEL": "claude-sonnet-5-5"}, [], ["-p", "q", "--model", "claude-sonnet-5-5"] + tail, None),
+            ("sonnet-no-effort", {"HEADLESS_RELAY_CLAUDE_MODEL": "claude-sonnet-5-6"}, [], ["-p", "q", "--model", "claude-sonnet-5-6"] + tail, None),
             ("parent-effort-native", {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, [], ["-p", "q"] + tail, "low"),
             ("parent-effort-caller-flag", {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, ["--effort", "max"], ["-p", "q", "--effort", "max"] + tail, None),
             ("parent-effort-opus-caller-flag", {"CLAUDE_CODE_EFFORT_LEVEL": "low", "HEADLESS_RELAY_CLAUDE_MODEL": opus}, ["--effort=high"], ["-p", "q", "--effort=high", "--model", opus] + tail, None),
@@ -332,7 +333,7 @@ def main():
     routing = (ROOT / "references/role-routing.md").read_text(encoding="utf-8")
     if "| `claude` | Anthropic | `claude_relay " not in routing or re.search(r"\| `claude (?:-p|--print) ", routing):
         raise AssertionError("role-routing.md must route the Claude lane through claude_relay")
-    if '"--model", "claude-opus-5-5"' not in ref or '"modelUsage"' not in ref:
+    if '"--model", "claude-opus-5-6"' not in ref or '"modelUsage"' not in ref:
         raise AssertionError("deliberate served-model capability probe was lost")
     print("OK: generic examples use tested helper; explicit capability probe retained")
     return 0

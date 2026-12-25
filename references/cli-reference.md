@@ -1483,17 +1483,18 @@ names from the on-screen lower third or your own check, never from the model alo
 ## Claude — claude print mode
 
 `claude -p` / `--print` runs Claude Code non-interactively: same agent loop, prints a result,
-exits. Any CLI option works with `-p`. Anthropic released `claude-opus-5-5` on 2026-09-22;
-the **Claude Code binary must be 2.1.280+**. Version 2.1.260 rejects the id with HTTP 400
-even while logged in; no prompt content is a substitute for a supported CLI. In an allowed
+exits. Any CLI option works with `-p`. Anthropic released `claude-opus-5-6` on 2026-12-21;
+the **Claude Code binary must be 2.1.354+**. A CLI that is too old can reject a new id even while
+logged in (2.1.260 answered `claude-opus-5-5` with HTTP 400); no prompt content is a substitute
+for a supported CLI. In an allowed
 first-party Claude Code workflow, after checking version and auth, make one bounded
-tool-less call with `--model claude-opus-5-5 --safe-mode --tools "" --output-format json`
-and require success plus `modelUsage` containing `claude-opus-5-5`. Do not mistake a
+tool-less call with `--model claude-opus-5-6 --safe-mode --tools "" --output-format json`
+and require success plus `modelUsage` containing `claude-opus-5-6`. Do not mistake a
 successful-looking text response or the requested flag for proof of the served model;
 do not auto-fallback to another id. For a non-Anthropic orchestrator, the compliance
 gate in `SKILL.md` still applies — a newer CLI does not relax it.
 
-On an account with Claude Code **2.1.280+**, verify the served model with a bounded,
+On an account with Claude Code **2.1.354+**, verify the served model with a bounded,
 tool-less print-mode turn (this sends only the synthetic prompt to Anthropic; it
 prints no response or credential content):
 
@@ -1505,8 +1506,8 @@ import sys
 
 try:
     run = subprocess.run(
-        ["claude", "-p", "Reply with exactly OPUS55_PROBE_OK. Do not use tools.",
-         "--model", "claude-opus-5-5", "--safe-mode", "--tools", "",
+        ["claude", "-p", "Reply with exactly OPUS56_PROBE_OK. Do not use tools.",
+         "--model", "claude-opus-5-6", "--safe-mode", "--tools", "",
          "--no-session-persistence", "--output-format", "json"],
         capture_output=True, text=True, timeout=90, check=False,
     )
@@ -1521,9 +1522,9 @@ except json.JSONDecodeError:
 if not isinstance(result, dict):
     sys.exit("Claude Code returned an unexpected JSON shape")
 served = result.get("modelUsage")
-if result.get("is_error") or not isinstance(served, dict) or "claude-opus-5-5" not in served:
+if result.get("is_error") or not isinstance(served, dict) or "claude-opus-5-6" not in served:
     sys.exit("Requested Claude model was not confirmed by modelUsage")
-print("OPUS55_MODEL_CONFIRMED")
+print("OPUS56_MODEL_CONFIRMED")
 PY
 ```
 
@@ -1531,16 +1532,29 @@ Treat any nonzero/timeout/mismatched `modelUsage` as unavailable; do not fall ba
 silently or call the print-mode probe an authenticated subscription success.
 
 Minimum Claude Code versions for the current models, per the
-[model configuration docs](https://code.claude.com/docs/en/model-config): Opus 5.5 2.1.280,
-Sonnet 5.5 2.1.284, Haiku 5.5 2.1.293, Fable 5.2 2.1.321. On the Anthropic API the `opus`,
-`sonnet` and `haiku` aliases resolve to the 5.5 models, and `fable` resolves to Fable 5.2
-(Fable 5 in Claude apps gateway sessions). The same probe shape works for any of these ids;
+[model configuration docs](https://code.claude.com/docs/en/model-config): Opus 5.6 and
+Sonnet 5.6 2.1.354, Fable 5.2 2.1.321, Haiku 5.5 2.1.293, Sonnet 5.5 2.1.284, Opus 5.5 2.1.280.
+On the Anthropic API the `opus` and `sonnet` aliases resolve to the 5.6 models, `haiku` to
+Haiku 5.5, and `fable` to Fable 5.2 (Fable 5 in Claude apps gateway sessions). Two cases keep an
+account on Opus 5.5: an Enterprise plan until an admin allows the 5.6 models, and zero data
+retention, because Opus 5.6 needs data retention unless Anthropic has cleared the organization.
+Pin `claude-opus-5-5` there. The same probe shape works for any of these ids;
 change the model id and the `modelUsage` check together.
 
-**Content-based fallback changes the served model.** Fable models, Opus 5.5, Sonnet 5.5 and
-Opus 5 run with safety classifiers. A request flagged for cybersecurity re-runs on Opus 4.8
-(Sonnet 5 for Sonnet 5.5), and one flagged for biology re-runs on Opus 5 (Sonnet 5.5 refuses
-instead). Security reviews are the most likely relay prompts to trip this. When `modelUsage`
+**Content-based fallback changes the served model.** Fable, Opus 5 and later and Sonnet 5.5 and
+later run with safety classifiers. A flagged request re-runs on another model, per the
+[fallback table](https://code.claude.com/docs/en/model-config#automatic-model-fallback) (Anthropic
+API, read 2026-12-25):
+
+| Requested | Cybersecurity | Biology | Cryptanalysis | LLM research |
+|-----------|---------------|---------|---------------|--------------|
+| Fable 5.2 | Opus 4.8 | Opus 5 | Fable 5.1 | Opus 5 |
+| Opus 5.6 | Opus 4.8 | Opus 5 | Opus 5.5 | Opus 5.5 |
+| Opus 5.5 | Opus 4.8 | Opus 5 | Opus 5 | Opus 5 |
+| Sonnet 5.6 | Sonnet 5 | Sonnet 5.5 | Sonnet 5.5 | Sonnet 5 |
+| Sonnet 5.5 | Sonnet 5 | refuses | not flagged | Sonnet 5 |
+
+Security reviews are the most likely relay prompts to trip this. When `modelUsage`
 names a fallback model, report that model as the one that answered, not the requested one.
 
 | Flag | Meaning |
@@ -1548,7 +1562,7 @@ names a fallback model, report that model as the one that answered, not the requ
 | `--model <model>` | Alias (`fable`, `opus`, `sonnet`) or full name (`claude-fable-5-2`); preserve any supported variant suffix verbatim. Availability is account/version-dependent. |
 | `--output-format <fmt>` | `text` (default), `json` (single result), `stream-json` (NDJSON). |
 | `--input-format <fmt>` | `text` (default), `stream-json`. |
-| `--effort <level>` | `low\|medium\|high\|xhigh\|max`. The `CLAUDE_CODE_EFFORT_LEVEL` environment variable outranks this flag. Fable 5.2 defaults to `medium`; the `fable_relay` helper sends `max`. |
+| `--effort <level>` | `low\|medium\|high\|xhigh\|max`. The `CLAUDE_CODE_EFFORT_LEVEL` environment variable outranks this flag. Fable 5.2 and Opus 5.6 default to `medium`. `fable_relay` sends `high` (`max` in deep mode); both Claude helpers send `xhigh` for an Opus id. |
 | `ultrathink` (word in the prompt) | Not a flag. Claude Code adds an in-context instruction for deeper reasoning on that turn, in print mode too (2.1.322: the transcript gains an `ultrathink_effort` attachment). In the interactive terminal it can also raise the turn to `xhigh`. `CLAUDE_CODE_DISABLE_ULTRATHINK` turns it off. |
 | `-c, --continue` | Continue the most recent conversation in the cwd. |
 | `-r, --resume [id]` | Resume by session id. |
@@ -1582,7 +1596,7 @@ one argument. Never strip a printable `[1m]` suffix. It is part of a model varia
 escape contains an actual ESC control byte. An alias may select a different variant; this is not
 a claim that every alias always collapses a full id. See the
 [model configuration docs](https://code.claude.com/docs/en/model-config) and
-[settings docs](https://code.claude.com/docs/en/settings). The explicit `claude-opus-5-5`
+[settings docs](https://code.claude.com/docs/en/settings). The explicit `claude-opus-5-6`
 capability probe above intentionally pins a model and remains separate from generic defaults.
 
 In-session alternative (usually preferred for a single same-provider opinion): the harness's

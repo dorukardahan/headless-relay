@@ -112,7 +112,7 @@ agent's skills directory:
 | Nous Research Hermes | `~/.hermes/skills/headless-relay/` (also scans `~/.agents/skills/`) |
 | Cursor, ZCode, and other agentskills.io-compatible runtimes | check your agent's skills directory convention; the skill has no platform-specific syntax |
 
-This README describes v3.8.1. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
+This README describes v3.8.2. See [CHANGELOG.md](CHANGELOG.md) for changes, verification and
 limitations, and the [Releases](https://github.com/dorukardahan/headless-relay/releases) page for
 published tags.
 
@@ -123,8 +123,8 @@ git clone --depth 1 https://github.com/dorukardahan/headless-relay.git ~/.claude
 ```
 
 To pin a release instead, add `--branch <tag>` with a tag listed on the Releases page, for
-example `--branch v3.8.0`. **`--branch v3.8.1` needs the v3.8.1 release:** until that tag is
-published, the command fails with "Remote branch v3.8.1 not found".
+example `--branch v3.8.1`. **`--branch v3.8.2` needs the v3.8.2 release:** until that tag is
+published, the command fails with "Remote branch v3.8.2 not found".
 
 ## Requirements
 
@@ -203,6 +203,12 @@ locally before being fixed. A 2026-09-21 docs refresh pins current example model
 `grok-4.7` (catalog-gated Grok helper opt-in; launched 2026-09-21),
 and `Gemini 3.8 Flash (High)` (live `agy models` on agy 1.1.1). CLIs drift fast, so re-verify
 flags when something errors.
+
+2026-12-25 model update (v3.8.2): Anthropic's `claude-opus-5-6` and `claude-sonnet-5-6` (released
+2026-12-21) require Claude Code **2.1.354+**. On that version the `opus` alias and most accounts'
+default are Opus 5.6. `claude_relay` and `fable_relay` send `xhigh` for any Opus id, 5.6 included.
+A generic Claude call names no model and sends no effort: Opus 5.6 then runs at an exported
+`CLAUDE_CODE_EFFORT_LEVEL`, at the level you saved for it in Claude Code, or at `medium`.
 
 2026-12-13 correction (v3.6.1): every `codex exec` recipe pins GPT-6.3 Astra
 (`gpt-6.3-astra`), including the image recipe. The [0.177.3 release](https://github.com/openai/codex/releases/tag/rust-v0.177.3)
